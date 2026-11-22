@@ -128,6 +128,10 @@ Migration Ledger，最后启动 backend/frontend。该步骤只属于仓库内�
 
 端口可通过 `SWEET_ADMIN_FRONTEND_PORT`、`SWEET_ADMIN_BACKEND_PORT`、`SWEET_ADMIN_POSTGRES_PORT`、`SWEET_ADMIN_REDIS_PORT` 覆盖。
 
+**本机 Go 与 Docker 共用登录账号。** 连接同一个库并不代表使用相同的密码校验配置。若现有账号的密码由 dev 写入，在项目根目录的私有 `.env` 中设置 `SWEET_ADMIN_LOCAL_AUTH_SALT`，值与本机 Go 后端实际使用的 `APP_CONF_SALT` 一致；未覆盖时取 `backend/config-dev.yaml` 的 `conf.salt`。已运行的环境只需执行 `docker compose up -d --no-deps backend`。以后执行 `make docker-up` 会继续读取这份配置，后端仍以 `APP_ENV=docker` 运行。
+
+未设置此变量的本地 Docker 沿用 `config-docker.yaml` 中的盐。切换前要注意：旧盐签发的登录令牌会失效，按旧盐设置的密码不会自动迁移。删除该变量并重新创建 backend 可恢复原盐，但不会撤销期间发生的密码修改。不要提交或分享 `.env`；外部部署仍使用独立的 `.env.external`，不要复用开发盐。
+
 常用命令：
 
 ```bash

@@ -77,7 +77,7 @@ quasar dev
 
 前端本地开发默认读取 [frontend/.env.development](frontend/.env.development)，后端本地开发默认读取 [backend/config-dev.yaml](backend/config-dev.yaml)。
 
-注意：`make docker-up` 暴露给宿主机的 PostgreSQL/Redis 端口是 `15432/16380`，而 `go run main.go` 默认按 [backend/config-dev.yaml](backend/config-dev.yaml) 连接 `5432/6379`。如果本地后端要复用 Docker 里的数据库和 Redis，需要通过环境变量覆盖端口。
+本机 Go 后端要复用 Docker 的数据库和 Redis，需设置 `APP_DBS_PRIMARY_PORT=15432` 和 `APP_REDIS_PORT=16380`。若还要共用登录账号，两端的 `conf.salt` 也须一致。可用项目根目录的私有 `.env` 为本地 Docker 设置 `SWEET_ADMIN_LOCAL_AUTH_SALT`，无需切换 `APP_ENV`。详见[本地开发启动](docs/operations/PlatformOperationsGuide.md#3-本地开发启动)。
 
 ## 文档
 

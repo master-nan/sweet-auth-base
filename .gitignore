@@ -1,6 +1,7 @@
 backend/logs/
 .idea
 **/.DS_Store
+/.env
 .env.external
 backups/
 reports/

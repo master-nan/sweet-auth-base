@@ -2,6 +2,7 @@ package main
 
 import (
 	"backend/config"
+	"backend/initialize"
 	"context"
 	"errors"
 	"net"
@@ -10,6 +11,34 @@ import (
 	"testing"
 	"time"
 )
+
+func TestLocalDockerAuthSaltOverride(t *testing.T) {
+	load := func(profile string) *config.Server {
+		t.Helper()
+		t.Setenv("APP_ENV", profile)
+		cfg, err := initialize.LoadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	t.Setenv("APP_REQUIRE_SECURE_CONFIG", "false")
+	t.Setenv("APP_CONF_SALT", "")
+	base := load("docker")
+	if base.Conf.Salt == "" {
+		t.Fatal("empty Compose override must retain the Docker file salt")
+	}
+
+	const override = "local-config-test-only"
+	t.Setenv("APP_CONF_SALT", override)
+	dev, shared := load("dev"), load("docker")
+	if dev.Conf.Salt != override || shared.Conf.Salt != dev.Conf.Salt {
+		t.Fatal("both profiles must use the specified auth salt")
+	}
+	if shared.Environment != "docker" || shared.DBS != base.DBS || shared.Redis != base.Redis {
+		t.Fatal("sharing the auth salt must preserve the Docker profile and connections")
+	}
+}
 
 type testRunner struct {
 	mu     sync.Mutex
