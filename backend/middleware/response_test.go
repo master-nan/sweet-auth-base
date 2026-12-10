@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -70,6 +71,14 @@ func TestResponseHandlerWritesWrappedBusinessError(t *testing.T) {
 	if strings.Contains(recorder.Body.String(), "internal conflict detail") {
 		t.Fatalf("internal cause leaked to client: %s", recorder.Body.String())
 	}
+}
+
+func TestResponseHandlerPreservesLoginLockWait(t *testing.T) {
+	recorder := performResponseRequest(t, func(ctx *gin.Context) {
+		_ = ctx.Error(myerrors.NewLoginLockedError(90 * time.Second))
+	})
+	assertAdminErrorResponse(t, recorder, http.StatusTooManyRequests, myerrors.ErrorCodeLoginLocked,
+		"登录失败次数过多，已临时锁定，请在 1 分钟 30 秒后重试")
 }
 
 func TestResponseHandlerSanitizesUnknownError(t *testing.T) {

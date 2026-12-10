@@ -150,6 +150,12 @@ func (r *RedisUtil) Expire(key string, expiration time.Duration) (bool, error) {
 	return val, nil
 }
 
+func (r *RedisUtil) RemainingTTL(key string) (time.Duration, error) {
+	ctx, cancel := withTimeout(2 * time.Second)
+	defer cancel()
+	return r.client.PTTL(ctx, key).Result()
+}
+
 // SetIfAbsent 原子占用一次性安全状态的缓存键。
 func (r *RedisUtil) SetIfAbsent(key string, value interface{}, expiration time.Duration) (bool, error) {
 	ctx, cancel := withTimeout(2 * time.Second)
@@ -186,6 +192,9 @@ func (r *RedisUtil) RecordLoginFailure(attemptKey, lockKey string, maxAttempts i
 	ctx, cancel := withTimeout(2 * time.Second)
 	defer cancel()
 	result, err := r.client.Eval(ctx, `
+		if redis.call("EXISTS", KEYS[2]) == 1 then
+			return 1
+		end
 		local attempts = redis.call("INCR", KEYS[1])
 		if attempts == 1 then
 			redis.call("PEXPIRE", KEYS[1], ARGV[2])

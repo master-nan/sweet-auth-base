@@ -21,6 +21,7 @@ type LoginAttemptCache struct {
 type atomicLoginAttemptCacher interface {
 	RecordLoginFailure(attemptKey, lockKey string, maxAttempts int, ttl time.Duration) (bool, error)
 	CompleteLoginSuccess(attemptKey, lockKey string) (bool, error)
+	RemainingTTL(key string) (time.Duration, error)
 }
 
 // CompleteSuccess 原子拒绝与账号锁定并发发生的登录成功；未锁定时只清理失败计数。
@@ -43,6 +44,16 @@ func NewLoginAttemptCache(cacher Cacher) *LoginAttemptCache {
 func (c *LoginAttemptCache) IsLocked(principal string) (bool, error) {
 	exists, err := c.cacher.Exists(LoginLockCacheKey + normalizeLoginPrincipal(principal))
 	return exists > 0, err
+}
+
+// LockRemaining reads the existing deadline without extending the lock.
+func (c *LoginAttemptCache) LockRemaining(principal string) (time.Duration, error) {
+	atomic, ok := c.cacher.(atomicLoginAttemptCacher)
+	if !ok {
+		return 0, ErrAtomicCacheRequired
+	}
+	ttl, err := atomic.RemainingTTL(LoginLockCacheKey + normalizeLoginPrincipal(principal))
+	return max(0, ttl), err
 }
 
 func (c *LoginAttemptCache) RecordFailure(principal string, maxAttempts int, lockFor time.Duration) (bool, error) {

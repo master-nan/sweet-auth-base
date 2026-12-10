@@ -11,18 +11,28 @@ type loginAttemptMemoryCacher struct {
 	values map[string]interface{}
 }
 
-func (m *loginAttemptMemoryCacher) RecordLoginFailure(attemptKey, lockKey string, maxAttempts int, _ time.Duration) (bool, error) {
+func (m *loginAttemptMemoryCacher) RecordLoginFailure(attemptKey, lockKey string, maxAttempts int, ttl time.Duration) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, locked := m.values[lockKey]; locked {
+		return true, nil
+	}
 	attempts, _ := m.values[attemptKey].(int)
 	attempts++
 	if attempts >= maxAttempts {
 		delete(m.values, attemptKey)
-		m.values[lockKey] = 1
+		m.values[lockKey] = ttl
 		return true, nil
 	}
 	m.values[attemptKey] = attempts
 	return false, nil
+}
+
+func (m *loginAttemptMemoryCacher) RemainingTTL(key string) (time.Duration, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ttl, _ := m.values[key].(time.Duration)
+	return ttl, nil
 }
 
 func (m *loginAttemptMemoryCacher) CompleteLoginSuccess(attemptKey, lockKey string) (bool, error) {

@@ -136,9 +136,13 @@ const onLoginClick = async () => {
     }
   } catch (error) {
     const response = (
-      error as { response?: { data?: { error_message?: string; message?: string } } }
-    ).response
-    message.value = response?.data?.error_message || response?.data?.message || t('login.failed')
+      error as { response?: { data?: { error_message?: string; message?: string } } } | null
+    )?.response
+    message.value =
+      response?.data?.error_message ||
+      response?.data?.message ||
+      (error instanceof Error && error.message) ||
+      t('login.failed')
   }
 }
 </script>

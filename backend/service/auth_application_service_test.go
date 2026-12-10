@@ -22,19 +22,41 @@ import (
 )
 
 type authMemoryCache struct {
-	mu     sync.Mutex
-	values map[string]any
+	mu      sync.Mutex
+	values  map[string]any
+	expires map[string]time.Time
+	now     func() time.Time
 }
 
-func newAuthMemoryCache() *authMemoryCache { return &authMemoryCache{values: map[string]any{}} }
+func newAuthMemoryCache() *authMemoryCache {
+	return &authMemoryCache{values: map[string]any{}, expires: map[string]time.Time{}, now: time.Now}
+}
+
+func (m *authMemoryCache) live(key string) bool {
+	if deadline, ok := m.expires[key]; ok && !deadline.After(m.now()) {
+		delete(m.values, key)
+		delete(m.expires, key)
+	}
+	_, ok := m.values[key]
+	return ok
+}
+
+func (m *authMemoryCache) RemainingTTL(key string) (time.Duration, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.live(key) || m.expires[key].IsZero() {
+		return 0, nil
+	}
+	return m.expires[key].Sub(m.now()), nil
+}
 
 func (m *authMemoryCache) Get(key string, target any) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	value, ok := m.values[key]
-	if !ok {
+	if !m.live(key) {
 		return cache.ErrCacheMiss
 	}
+	value := m.values[key]
 	switch typed := target.(type) {
 	case *string:
 		*typed = toAuthCacheString(value)
@@ -47,9 +69,14 @@ func (m *authMemoryCache) Get(key string, target any) error {
 	return nil
 }
 
-func (m *authMemoryCache) Set(key string, value any, _ time.Duration) error {
+func (m *authMemoryCache) Set(key string, value any, ttl time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if ttl > 0 {
+		m.expires[key] = m.now().Add(ttl)
+	} else {
+		delete(m.expires, key)
+	}
 	if ptr, ok := value.(*model.SysConfigure); ok {
 		m.values[key] = *ptr
 	} else {
@@ -61,6 +88,7 @@ func (m *authMemoryCache) Del(key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.values, key)
+	delete(m.expires, key)
 	return nil
 }
 func (m *authMemoryCache) Exists(keys ...string) (int64, error) {
@@ -68,7 +96,7 @@ func (m *authMemoryCache) Exists(keys ...string) (int64, error) {
 	defer m.mu.Unlock()
 	var count int64
 	for _, key := range keys {
-		if _, ok := m.values[key]; ok {
+		if m.live(key) {
 			count++
 		}
 	}
@@ -106,14 +134,22 @@ func (m *authMemoryCache) ConsumeCode(key, attemptKey, expected string, maxAttem
 	}
 	return -1, nil
 }
-func (m *authMemoryCache) RecordLoginFailure(attemptKey, lockKey string, max int, _ time.Duration) (bool, error) {
+func (m *authMemoryCache) RecordLoginFailure(attemptKey, lockKey string, max int, ttl time.Duration) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.live(lockKey) {
+		return true, nil
+	}
+	if !m.live(attemptKey) {
+		m.expires[attemptKey] = m.now().Add(ttl)
+	}
 	count, _ := strconv.Atoi(toAuthCacheString(m.values[attemptKey]))
 	count++
 	if count >= max {
 		delete(m.values, attemptKey)
+		delete(m.expires, attemptKey)
 		m.values[lockKey] = 1
+		m.expires[lockKey] = m.now().Add(ttl)
 		return true, nil
 	}
 	m.values[attemptKey] = count
@@ -122,10 +158,11 @@ func (m *authMemoryCache) RecordLoginFailure(attemptKey, lockKey string, max int
 func (m *authMemoryCache) CompleteLoginSuccess(attemptKey, lockKey string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, locked := m.values[lockKey]; locked {
+	if m.live(lockKey) {
 		return false, nil
 	}
 	delete(m.values, attemptKey)
+	delete(m.expires, attemptKey)
 	return true, nil
 }
 func toAuthCacheString(value any) string {
@@ -264,6 +301,88 @@ func TestAuthPasswordFailureLocksCanonicalAccount(t *testing.T) {
 	}
 }
 
+func TestPasswordLoginReportsRemainingLockTime(t *testing.T) {
+	subject := newAuthTestSubject(t, model.SysUser{Basic: model.Basic{Id: 1, State: true}, UserName: "employee", Email: "employee@example.test", Password: "correct"})
+	now := time.Now()
+	subject.cache.now = func() time.Time { return now }
+	cfg, err := subject.service.configure.Query()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.PasswordErrorCount, cfg.PasswordLockMinutes = 5, 7
+	if err := subject.service.configure.sysConfigureCache.Set("", cfg); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	req := AuthenticationRequest{Channel: AuthChannelAdminPassword, CredentialType: AuthCredentialPassword, Principal: "employee", Secret: "wrong"}
+	checkDenied := func(want error, wait string) {
+		t.Helper()
+		result, err := subject.service.Authenticate(ctx, req)
+		if !errors.Is(err, want) || result.AccessToken != "" || result.RefreshToken != "" {
+			t.Fatalf("expected login to be denied with %v, got %v", want, err)
+		}
+		if wait != "" {
+			if msg := myerrors.SafeMessageOf(err); msg != "登录失败次数过多，已临时锁定，请在 "+wait+"后重试" {
+				t.Fatalf("incorrect wait: %s", msg)
+			}
+			event := subject.audit.events[len(subject.audit.events)-1]
+			if event.Success || event.ReasonCode != "account_locked" || event.HTTPStatus != 429 {
+				t.Fatalf("wrong lock audit: %+v", event)
+			}
+		}
+	}
+	for i := 1; i < cfg.PasswordErrorCount; i++ {
+		checkDenied(myerrors.ErrAuthenticationFailed, "")
+	}
+	checkDenied(myerrors.ErrLoginLocked, "7 分钟")
+	now = now.Add(5*time.Minute + 5900*time.Millisecond)
+	req.Channel, req.Principal = AuthChannelAPIPassword, "employee@example.test"
+	checkDenied(myerrors.ErrLoginLocked, "1 分钟 55 秒")
+	req.Secret = "correct"
+	checkDenied(myerrors.ErrLoginLocked, "1 分钟 55 秒")
+	now = now.Add(114 * time.Second)
+	checkDenied(myerrors.ErrLoginLocked, "1 秒")
+	now = now.Add(time.Second)
+	if result, err := subject.service.Authenticate(ctx, req); err != nil || result.AccessToken == "" {
+		t.Fatalf("login after lock expiry: %v", err)
+	}
+}
+
+func TestPasswordLoginHonorsExistingPrincipalLock(t *testing.T) {
+	subject := newAuthTestSubject(t, model.SysUser{Basic: model.Basic{Id: 1, State: true}, UserName: "employee", Password: "correct"})
+	now := time.Now()
+	subject.cache.now = func() time.Time { return now }
+	if err := subject.cache.Set(cache.LoginLockCacheKey+"employee", 1, 23*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	req := AuthenticationRequest{Channel: AuthChannelAdminPassword, CredentialType: AuthCredentialPassword, Principal: "employee", Secret: "correct"}
+	_, err := subject.service.Authenticate(context.Background(), req)
+	if !errors.Is(err, myerrors.ErrLoginLocked) || !strings.Contains(myerrors.SafeMessageOf(err), "23 秒") {
+		t.Fatalf("expected wait from the principal lock, got %v", err)
+	}
+}
+
+func TestPasswordLoginDoesNotDiscloseWhetherLockedPrincipalExists(t *testing.T) {
+	subject := newAuthTestSubject(t, model.SysUser{Basic: model.Basic{Id: 1, State: true}, UserName: "employee", Password: "correct"})
+	now := time.Now()
+	subject.cache.now = func() time.Time { return now }
+	var messages []string
+	for _, principal := range []string{"employee", "unknown"} {
+		req := AuthenticationRequest{Channel: AuthChannelAdminPassword, CredentialType: AuthCredentialPassword, Principal: principal, Secret: "wrong"}
+		if _, err := subject.service.Authenticate(context.Background(), req); !errors.Is(err, myerrors.ErrAuthenticationFailed) {
+			t.Fatalf("unexpected first failure: %v", err)
+		}
+		_, err := subject.service.Authenticate(context.Background(), req)
+		if !errors.Is(err, myerrors.ErrLoginLocked) {
+			t.Fatalf("expected login lock, got %v", err)
+		}
+		messages = append(messages, myerrors.SafeMessageOf(err))
+	}
+	if messages[0] != messages[1] {
+		t.Fatalf("different public lock responses: %v", messages)
+	}
+}
+
 func TestAuthUnknownDisabledAndLockedDoNotIssueTokens(t *testing.T) {
 	for name, setup := range map[string]func(authTestSubject){
 		"disabled": func(subject authTestSubject) {
@@ -277,7 +396,11 @@ func TestAuthUnknownDisabledAndLockedDoNotIssueTokens(t *testing.T) {
 			subject := newAuthTestSubject(t, model.SysUser{Basic: model.Basic{Id: 1, State: true}, UserName: "admin", Password: "correct"})
 			setup(subject)
 			result, err := subject.service.Authenticate(context.Background(), AuthenticationRequest{Channel: AuthChannelAPIPassword, CredentialType: AuthCredentialPassword, Principal: "admin", Secret: "correct"})
-			if !errors.Is(err, myerrors.ErrAuthenticationFailed) || result.AccessToken != "" {
+			wantErr := myerrors.ErrAuthenticationFailed
+			if name == "locked" {
+				wantErr = myerrors.ErrLoginLocked
+			}
+			if !errors.Is(err, wantErr) || result.AccessToken != "" {
 				t.Fatalf("expected fail closed, result=%+v err=%v", result, err)
 			}
 		})

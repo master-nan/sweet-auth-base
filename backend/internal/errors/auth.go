@@ -1,5 +1,10 @@
 package errors
 
+import (
+	"fmt"
+	"time"
+)
+
 const (
 	ErrorCodeUserNotLogin              = 20002
 	ErrorCodeCaptchaInvalid            = 20004
@@ -80,3 +85,19 @@ var (
 	ErrDingTalkMsgTypeInvalid = newApplicationError(KindInvalidArgument, CategoryBusiness, ErrorCodeDingTalkMsgTypeInvalid, "钉钉消息类型错误")
 	ErrDingTalkRecipientEmpty = newApplicationError(KindInvalidArgument, CategoryBusiness, ErrorCodeDingTalkRecipientEmpty, "userid_list, dept_id_list, to_all_user 不能同时为空")
 )
+
+func NewLoginLockedError(remaining time.Duration) error {
+	if remaining <= 0 {
+		return ErrLoginLocked
+	}
+	seconds := int64((remaining-1)/time.Second) + 1
+	wait := fmt.Sprintf("%d 秒", seconds)
+	if minutes := seconds / 60; minutes > 0 {
+		wait = fmt.Sprintf("%d 分钟", minutes)
+		if rest := seconds % 60; rest != 0 {
+			wait += fmt.Sprintf(" %d 秒", rest)
+		}
+	}
+	return WrapApplicationError(ErrLoginLocked, KindRateLimited, CategoryBusiness, ErrorCodeLoginLocked,
+		fmt.Sprintf("登录失败次数过多，已临时锁定，请在 %s后重试", wait))
+}

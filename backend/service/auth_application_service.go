@@ -79,21 +79,20 @@ func (s *AuthApplicationService) Authenticate(ctx context.Context, req Authentic
 		return AuthenticationResult{}, err
 	}
 	principalKey := authenticationAttemptKey(verification)
-	locked, err := s.attempts.IsLocked(principalKey)
+	lockPrincipal := principalKey
+	locked, err := s.attempts.IsLocked(lockPrincipal)
 	if err != nil {
 		return AuthenticationResult{}, errors.WrapSystemError(err)
 	}
 	if !locked && verification.Identity.UserID > 0 && strings.TrimSpace(verification.Principal) != "" {
-		locked, err = s.attempts.IsLocked(verification.Principal)
+		lockPrincipal = verification.Principal
+		locked, err = s.attempts.IsLocked(lockPrincipal)
 		if err != nil {
 			return AuthenticationResult{}, errors.WrapSystemError(err)
 		}
 	}
 	if locked {
-		if auditErr := s.record(ctx, req, verification, false, "account_locked"); auditErr != nil {
-			return AuthenticationResult{}, errors.WrapSystemError(auditErr)
-		}
-		return AuthenticationResult{}, errors.ErrAuthenticationFailed
+		return AuthenticationResult{}, s.rejectLockedLogin(ctx, req, verification, lockPrincipal)
 	}
 	if !verification.Verified || verification.Identity.UserID <= 0 {
 		if req.CredentialType == AuthCredentialPassword {
@@ -106,15 +105,11 @@ func (s *AuthApplicationService) Authenticate(ctx context.Context, req Authentic
 				return AuthenticationResult{}, errors.WrapSystemError(err)
 			}
 		}
-		reason := "credential_invalid"
 		if locked {
-			reason = "account_locked"
+			return AuthenticationResult{}, s.rejectLockedLogin(ctx, req, verification, principalKey)
 		}
-		if auditErr := s.record(ctx, req, verification, false, reason); auditErr != nil {
+		if auditErr := s.record(ctx, req, verification, false, "credential_invalid"); auditErr != nil {
 			return AuthenticationResult{}, errors.WrapSystemError(auditErr)
-		}
-		if locked {
-			return AuthenticationResult{}, errors.ErrAuthenticationFailed
 		}
 		return AuthenticationResult{}, errors.ErrAuthenticationFailed
 	}
@@ -146,10 +141,7 @@ func (s *AuthApplicationService) Authenticate(ctx context.Context, req Authentic
 			return AuthenticationResult{}, errors.WrapSystemError(err)
 		}
 		if !allowed {
-			if auditErr := s.record(ctx, req, verification, false, "account_locked"); auditErr != nil {
-				return AuthenticationResult{}, errors.WrapSystemError(auditErr)
-			}
-			return AuthenticationResult{}, errors.ErrAuthenticationFailed
+			return AuthenticationResult{}, s.rejectLockedLogin(ctx, req, verification, principalKey)
 		}
 	}
 	pair, err := s.tokens.Issue(ctx, user.Id, issuedAt)
@@ -362,6 +354,21 @@ func (s *AuthApplicationService) AuthenticateAccessToken(ctx context.Context, ac
 		SessionID: claims.SessionID, TokenID: claims.TokenID,
 		MustChangePassword: mustChange, PasswordChangeReason: reason,
 	}, nil
+}
+
+func (s *AuthApplicationService) rejectLockedLogin(ctx context.Context, req AuthenticationRequest, verification CredentialVerification, lockPrincipal string) error {
+	clientErr := errors.ErrAuthenticationFailed
+	if req.CredentialType == AuthCredentialPassword {
+		remaining, err := s.attempts.LockRemaining(lockPrincipal)
+		if err != nil {
+			return errors.WrapSystemError(err)
+		}
+		clientErr = errors.NewLoginLockedError(remaining)
+	}
+	if err := s.recordStatus(ctx, req, verification, false, "account_locked", authAuditHTTPStatus(clientErr)); err != nil {
+		return errors.WrapSystemError(err)
+	}
+	return clientErr
 }
 
 func (s *AuthApplicationService) record(ctx context.Context, req AuthenticationRequest, verification CredentialVerification, success bool, reason string) error {
