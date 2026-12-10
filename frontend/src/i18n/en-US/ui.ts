@@ -898,8 +898,9 @@ const ui = {
   pageMetadata: 'Page Metadata',
   detailColumnSpanHint:
     '0 for automatic; details support up to 4 columns, and 1/2/3/4 controls the width',
-  formColumnSpanHint:
-    '0 for automatic; forms support up to 2 columns, with 1 for half width and 2 for full width',
+  formColumns: 'Form columns',
+  formColumnChoice: '{count} field per row | {count} fields per row',
+  formColumnSpanHint: '0 uses the control default, 1 uses one column, and 2 uses the full row',
   endOfMonth: 'End of month',
   invalidActionPathWhenRunning: 'Invalid action path when running',
   confirmThatWillBeCancelled: 'Confirm that "{value1}" will be cancelled?',

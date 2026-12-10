@@ -1,4 +1,5 @@
 import { defineComponent, h, nextTick, ref } from 'vue'
+import { LocalStorage } from 'quasar'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TableField } from '@/api/services/sys-table'
@@ -52,7 +53,10 @@ const FormDialogShellStub = defineComponent({
   name: 'FormDialogShell',
   emits: ['submit', 'update:modelValue'],
   setup(_, { slots }) {
-    return () => h('section', { 'data-testid': 'form-dialog-shell' }, slots.default?.())
+    return () => h('section', { 'data-testid': 'form-dialog-shell' }, [
+      slots['header-actions']?.(),
+      slots.default?.(),
+    ])
   },
 })
 
@@ -179,6 +183,14 @@ const mountDialog = async (field: TableField, editData: Record<string, unknown> 
         FormDialogShell: FormDialogShellStub,
         DynamicFieldControl: false,
         QForm: QFormStub,
+        QBtnGroup: { template: '<div><slot /></div>' },
+        QBtn: { template: '<button />' },
+        QBtnToggle: true,
+        QSpinner: true,
+        QItem: true,
+        QItemSection: true,
+        QSelect: true,
+        QTooltip: true,
         OrganizationSelect: OrganizationSelectStub,
         QInput: QInputStub,
         QIcon: QIconStub,
@@ -190,7 +202,7 @@ const mountDialog = async (field: TableField, editData: Record<string, unknown> 
   return wrapper
 }
 
-describe('DynamicFormDialog organization selector integration', () => {
+describe('DynamicFormDialog', () => {
   beforeEach(() => {
     loadDictsMock.mockResolvedValue(undefined)
     queryDictMock.mockResolvedValue({ data: [] })
@@ -224,6 +236,69 @@ describe('DynamicFormDialog organization selector integration', () => {
 
     expect(wrapper.findComponent(OrganizationSelectStub).exists()).toBe(false)
     expect(wrapper.find('[data-testid="q-input"]').exists()).toBe(true)
+  })
+
+  it('changes only field widths, retaining the draft, full rows and submit behavior', async () => {
+    const code = makeField('code', {}, {
+      field_type: SysTableFieldType.VARCHAR, input_type: SysTableFieldInputType.INPUT, form_span: 1,
+    })
+    const note = makeField('note', {}, {
+      field_type: SysTableFieldType.TEXT, input_type: SysTableFieldInputType.TEXTAREA,
+    })
+    const wrapper = await mountDialog(code)
+    expect(wrapper.find('[role="group"]').exists()).toBe(false)
+    await wrapper.setProps({ adjustableColumns: true, fields: [code, note] })
+    await flushPromises()
+
+    const input = wrapper.getComponent(QInputStub)
+    input.vm.$emit('update:modelValue', 'WB-001')
+    const choice = (count: number) => wrapper.get(`button[aria-label="每行 ${count} 个字段"]`)
+    expect(choice(2).attributes('aria-pressed')).toBe('true')
+    for (const [count, classes] of [
+      [3, ['col-12', 'col-sm-4']],
+      [1, ['col-12']],
+      [2, ['col-12', 'col-sm-6']],
+    ] as const) {
+      await choice(count).trigger('click')
+      expect(choice(count).attributes('aria-pressed')).toBe('true')
+      const cells = wrapper.findAll('.dynamic-form-section .row > div')
+      expect(cells[0]?.classes()).toEqual(classes)
+      expect(cells[1]?.classes()).toEqual(['col-12'])
+      expect(wrapper.getComponent(QInputStub).vm).toBe(input.vm)
+      expect(input.props('modelValue')).toBe('WB-001')
+    }
+    expect(wrapper.emitted('submit')).toBeUndefined()
+    wrapper.getComponent(FormDialogShellStub).vm.$emit('submit')
+    await flushPromises()
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ data: { code: 'WB-001' } })
+  })
+
+  it('shares a table preference across create and edit, but not other tables or readonly views', async () => {
+    const field = makeField('client', {}, {
+      field_type: SysTableFieldType.VARCHAR, input_type: SysTableFieldInputType.INPUT,
+    })
+    const storage = new Map<string, unknown>([['sweet-admin.form-columns.invoice', 9]])
+    vi.spyOn(LocalStorage, 'getItem').mockImplementation(key => storage.get(key) ?? null)
+    vi.spyOn(LocalStorage, 'set').mockImplementation((key, value) => { storage.set(key, value) })
+    const create = await mountDialog(field)
+    await create.setProps({ adjustableColumns: true, tableCode: 'waybill' })
+    await create.get('button[aria-label="每行 3 个字段"]').trigger('click')
+    create.unmount()
+
+    const edit = await mountDialog(field, { id: 7, client: '客户' })
+    const selected = () => edit.get('button[aria-pressed=true]').attributes('aria-label')
+    await edit.setProps({ adjustableColumns: true, tableCode: 'waybill', embedded: true })
+    expect(selected()).toBe('每行 3 个字段')
+    await edit.setProps({ tableCode: 'invoice' })
+    expect(selected()).toBe('每行 2 个字段')
+    await edit.get('button[aria-label="每行 1 个字段"]').trigger('click')
+    await edit.setProps({ tableCode: 'waybill', readonly: true })
+    expect(edit.find('[role="group"]').exists()).toBe(false)
+    expect(edit.get('.dynamic-form-section .row > div').classes()).toContain('col-sm-6')
+    await edit.setProps({ readonly: false })
+    expect(selected()).toBe('每行 3 个字段')
+    await edit.setProps({ tableCode: 'invoice' })
+    expect(selected()).toBe('每行 1 个字段')
   })
 
   it('hides sensitive content again when the edited record changes', async () => {

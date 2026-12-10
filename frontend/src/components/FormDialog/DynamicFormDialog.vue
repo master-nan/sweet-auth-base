@@ -27,6 +27,24 @@
     :max-height="dialogMaxHeight"
     @submit="submitForm"
   >
+    <template v-if="adjustableColumns && !isReadonly" #header-actions>
+      <q-btn-group flat class="form-column-picker gt-xs" role="group" :aria-label="t('ui.formColumns')">
+        <q-btn
+          v-for="{ count, icon } in columnChoices"
+          :key="count"
+          type="button"
+          flat
+          dense
+          :aria-pressed="formColumns === count"
+          :aria-label="t('ui.formColumnChoice', { count })"
+          @click="selectFormColumns(count)"
+        >
+          <q-icon :name="icon" size="18px" />
+          <q-tooltip>{{ t('ui.formColumnChoice', { count }) }}</q-tooltip>
+        </q-btn>
+      </q-btn-group>
+    </template>
+
     <div class="form-dialog-content">
       <!-- 加载状态 -->
       <div v-if="loadingData" class="full-width row flex-center q-my-xl">
@@ -155,7 +173,8 @@
 import { useI18n } from 'vue-i18n'
 
 import { ref, computed, watch, onMounted, nextTick, type PropType } from 'vue'
-import { QForm } from 'quasar'
+import { LocalStorage, QForm } from 'quasar'
+import { biLayoutSplit, biLayoutThreeColumns, biSquare } from '@quasar/extras/bootstrap-icons'
 
 import { type TableField } from '@/api/services/sys-table'
 import { type MenuButton } from '@/api/services/sys-menu'
@@ -188,7 +207,7 @@ import {
   selectLikeInputTypes,
 } from '@/utils/field-metadata'
 import { menuButtonDisplayProps } from '@/utils/menu-button-display'
-import { fieldAccess, getFieldFormGridClass, type FieldScene } from '@/utils/field-layout'
+import { fieldAccess, getFieldFormGridClass, type FieldScene, type FormColumnCount } from '@/utils/field-layout'
 
 const { t } = useI18n({ useScope: 'global' })
 
@@ -207,6 +226,7 @@ type FieldGroup = {
 
 const props = defineProps({
   fieldsHeading: String,
+  adjustableColumns: Boolean,
   inlineRow: { type: Object as PropType<BaseEntity>, default: null },
   inlineScene: String as PropType<FieldScene>,
   modelValue: {
@@ -279,6 +299,29 @@ const loadingData = ref(false)
 const controlResetVersion = ref(0)
 const isEdit = computed(() => Boolean(props.inlineRow?.id || props.editData?.id))
 const isReadonly = computed(() => props.readonly)
+const columnChoices = [
+  { count: 1, icon: biSquare },
+  { count: 2, icon: biLayoutSplit },
+  { count: 3, icon: biLayoutThreeColumns },
+] as const
+const formColumns = ref<FormColumnCount>(2)
+const columnPreferenceKey = computed(() =>
+  props.adjustableColumns && !isReadonly.value && props.tableCode
+    ? `sweet-admin.form-columns.${props.tableCode}`
+    : '',
+)
+
+watch([show, columnPreferenceKey], ([open, key]) => {
+  if (!open) return
+  const saved = key ? LocalStorage.getItem(key) : null
+  formColumns.value = saved === 1 || saved === 3 ? saved : 2
+}, { immediate: true })
+
+function selectFormColumns(count: FormColumnCount) {
+  formColumns.value = count
+  if (columnPreferenceKey.value) LocalStorage.set(columnPreferenceKey.value, count)
+}
+
 const access = (field: TableField) =>
   fieldAccess(field, props.inlineScene ?? (isEdit.value ? 'update' : 'insert'), isReadonly.value)
 const currentRecordId = computed(() => Number(formData.value.id || props.editData?.id || 0))
@@ -650,7 +693,9 @@ const dialogSubtitle = computed(() => {
 const showFormPreview = computed(() => false)
 
 const dialogWidth = computed(() =>
-  isFieldMetadataForm.value ? 'min(980px, calc(100vw - 48px))' : 'min(760px, calc(100vw - 48px))',
+  isFieldMetadataForm.value || formColumns.value === 3
+    ? 'min(980px, calc(100vw - 48px))'
+    : 'min(760px, calc(100vw - 48px))',
 )
 
 const dialogMaxHeight = computed(() =>
@@ -1579,7 +1624,7 @@ const getFieldColClass = (field: TableField) => {
   if (isLinkageConfigField(field) || isDictCodeField(field)) {
     return 'col-12'
   }
-  return getFieldFormGridClass(field)
+  return getFieldFormGridClass(field, formColumns.value)
 }
 
 // 获取字段输入类型
@@ -1774,6 +1819,24 @@ onMounted(() => {
 </script>
 
 <style scoped lang="scss">
+.form-column-picker {
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  color: var(--app-text-muted);
+
+  .q-btn {
+    width: 36px;
+    height: 32px;
+  }
+
+  .q-btn[aria-pressed='true'] {
+    color: var(--q-primary);
+    background: var(--app-primary-soft-strong);
+  }
+}
+
 .form-dialog-content {
   min-height: 0;
 }

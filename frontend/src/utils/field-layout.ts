@@ -78,5 +78,9 @@ export function fieldAccess(field: SceneFlags, scene: FieldScene, readonly = fal
     ? 'readonly' : 'editable'
 }
 
-export const getFieldFormGridClass = (field: TableField) =>
-  getFieldFormSpan(field) >= 2 ? 'col-12' : 'col-12 col-sm-6'
+export type FormColumnCount = 1 | 2 | 3
+
+export const getFieldFormGridClass = (field: TableField, columns: FormColumnCount = 2) => {
+  if (columns === 1 || getFieldFormSpan(field) === 2) return 'col-12'
+  return columns === 3 ? 'col-12 col-sm-4' : 'col-12 col-sm-6'
+}

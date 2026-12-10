@@ -4,6 +4,7 @@
       v-if="initialized && !loadError"
       v-model="formVisible"
       embedded
+      adjustable-columns
       :edit-data="editData"
       :title="pageTitle"
       :fields="tableFields"
