@@ -73,7 +73,7 @@ func TestDesignPackageMigration(t *testing.T) {
 		}
 	}
 	encode := func(v any) json.RawMessage { data, err := json.Marshal(v); must(err); return data }
-	pkg, e := source.ExportDesign(ctx, 1234001)
+	pkg, e := source.ExportDesign(ctx, 1234001, "")
 	must(e)
 	raw := encode(pkg)
 	for _, forbidden := range []string{"private sql", "password", "12340", "gmt_create"} {
@@ -87,7 +87,7 @@ func TestDesignPackageMigration(t *testing.T) {
 	if review.Applied || review.Backup.Layout != nil || len(review.Changes) != 5 {
 		t.Fatalf("bad preview: %+v", review)
 	}
-	original, e := target.ExportDesign(ctx, id)
+	original, e := target.ExportDesign(ctx, id, "")
 	must(e)
 	if !reflect.DeepEqual(original, review.Backup) {
 		t.Fatal("check modified target")
@@ -103,7 +103,7 @@ func TestDesignPackageMigration(t *testing.T) {
 		t.Fatal("expected width error")
 	}
 	must(db.Exec("DROP TRIGGER refuse_width").Error)
-	after, e := target.ExportDesign(ctx, id)
+	after, e := target.ExportDesign(ctx, id, "")
 	must(e)
 	if !reflect.DeepEqual(original, after) {
 		t.Fatal("partial application")
@@ -131,7 +131,7 @@ func TestDesignPackageMigration(t *testing.T) {
 	restore.Revision = backup.Revision
 	_, e = target.ImportDesign(ctx, id, restore)
 	must(e)
-	restored, e := target.ExportDesign(ctx, id)
+	restored, e := target.ExportDesign(ctx, id, "")
 	must(e)
 	if !reflect.DeepEqual(original, restored) {
 		t.Fatal("restore failed")
@@ -152,7 +152,7 @@ func TestDesignPackageRejections(t *testing.T) {
 		func(p *DesignPackage) { p.Layout.Tabs[0].RelationID = 0 },
 		func(p *DesignPackage) { p.Layout.Sections[0].FieldIDs = []int{1, 1} },
 	} {
-		pkg, e := svc.ExportDesign(ctx, 2001)
+		pkg, e := svc.ExportDesign(ctx, 2001, "")
 		if e != nil {
 			t.Fatal(e)
 		}

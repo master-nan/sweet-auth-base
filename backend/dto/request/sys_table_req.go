@@ -35,6 +35,7 @@ type FormLayoutEdit struct {
 }
 
 type DesignTransfer struct {
+	Scope    string          `json:"scope,omitempty"`
 	Mode     string          `json:"mode"`
 	Package  json.RawMessage `json:"package"`
 	Revision string          `json:"revision,omitempty"`

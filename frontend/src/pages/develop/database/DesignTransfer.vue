@@ -19,6 +19,20 @@
       </header>
       <div class="body">
         <div class="row items-center q-gutter-sm">
+          <q-btn-toggle
+            v-model="exportModule"
+            :disable="busy"
+            unelevated
+            no-caps
+            toggle-color="primary"
+            color="grey-2"
+            text-color="grey-9"
+            :options="[
+              { label: label('design'), value: false },
+              { label: label('module'), value: true },
+            ]"
+          />
+          <q-space />
           <q-btn
             outline
             color="primary"
@@ -27,9 +41,8 @@
             :disable="busy"
             @click="downloadCurrent"
           />
-          <q-space />
-          <span class="code">JSON · sweet.design/1</span>
         </div>
+        <div class="code q-mt-sm">{{ label(exportModule ? 'moduleScope' : 'designScope') }}</div>
         <template v-if="canImport">
           <q-separator class="q-my-md" />
           <div class="row items-center no-wrap q-gutter-sm">
@@ -75,6 +88,9 @@
                   ? label('changes', { n: diff.length })
                   : label('unchanged')
             }}</strong>
+            <q-badge outline color="primary">
+              {{ label(incoming.format === 'sweet.design/2' ? 'module' : 'design') }}
+            </q-badge>
           </div>
           <template v-if="diff.length">
             <p
@@ -96,8 +112,11 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="row in diff" :key="row.area">
-                  <th scope="row">{{ label(row.area) }}</th>
+                <tr v-for="(row, index) in diff" :key="row.area + index">
+                  <th scope="row">
+                    {{ label(row.area) }}
+                    <div v-if="row.key" class="code">{{ row.key }}</div>
+                  </th>
                   <td v-for="side in sides" :key="side" :data-side="label(side)">
                     <div
                       v-for="(line, i) in row[side]"
@@ -156,6 +175,7 @@ const label = (key: string, values: Record<string, string | number> = {}) =>
 const api = useTableApi(),
   q = useQuasar()
 const file = shallowRef<File | null>(null)
+const exportModule = ref(false)
 const busy = ref(false),
   failure = ref(''),
   backedUp = ref(false)
@@ -185,19 +205,29 @@ async function run(action: () => Promise<void>) {
   }
 }
 function download(pkg: DesignPackage, kind: string) {
-  if (pkg?.format !== 'sweet.design/1' || pkg.table_code !== props.table.table_code)
+  if (
+    !['sweet.design/1', 'sweet.design/2'].includes(pkg?.format) ||
+    pkg.table_code !== props.table.table_code
+  )
     throw new Error(label('invalid'))
   const data = JSON.stringify(pkg)
   if (new Blob([data]).size > maxSize) throw new Error(label('limit'))
   const result = exportFile(
-    pkg.table_code + '-' + kind + '-' + new Date().toISOString().replaceAll(':', '-') + '.json',
+    pkg.table_code +
+      (pkg.format === 'sweet.design/2' ? '-module-' : '-design-') +
+      kind +
+      '-' +
+      new Date().toISOString().replaceAll(':', '-') +
+      '.json',
     data,
     'application/json',
   )
   if (result !== true) throw new Error(label('blocked'))
 }
 function downloadCurrent() {
-  return run(async () => download(await api.exportDesign(props.table.id), 'design'))
+  return run(async () =>
+    download(await api.exportDesign(props.table.id, exportModule.value), 'export'),
+  )
 }
 function backup() {
   if (!review.value) return
@@ -237,7 +267,9 @@ function confirm() {
     return
   q.dialog({
     title: label('confirm'),
-    message: label('replace', { name: props.table.table_name }),
+    message: label(pkg.format === 'sweet.design/2' ? 'replaceModule' : 'replace', {
+      name: props.table.table_name,
+    }),
     cancel: true,
     ok: { label: label('apply'), color: 'primary' },
   }).onOk(() => {
@@ -292,6 +324,7 @@ footer {
 }
 .result {
   margin: 18px 0 12px;
+  flex-wrap: wrap;
 }
 .difference :deep(table) {
   table-layout: fixed;
@@ -307,7 +340,12 @@ footer {
   height: auto;
 }
 .difference th:first-child {
-  width: 18%;
+  width: 33%;
+  border-bottom: 1px solid var(--app-border);
+}
+.difference th .code {
+  font-weight: 400;
+  overflow-wrap: anywhere;
 }
 .difference th {
   font-weight: 600;
@@ -316,6 +354,12 @@ footer {
 .changed {
   font-weight: 600;
   color: var(--q-primary);
+}
+.difference td > div + div {
+  margin-top: 6px;
+}
+.difference td > div {
+  white-space: pre-line;
 }
 @media (max-width: 550px) {
   .difference :deep(table),

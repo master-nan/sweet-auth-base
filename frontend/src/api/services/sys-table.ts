@@ -186,16 +186,49 @@ export interface FormWidthChange {
   detail_span?: number
 }
 
+interface DesignField {
+  code: string
+  list: boolean
+  insert: 'hidden' | 'readonly' | 'edit'
+  update: 'hidden' | 'readonly' | 'edit'
+  detail: boolean
+  display?: { name: string; sequence: number; inherit_detail: boolean }
+}
+
+interface DesignMenu {
+  name: string
+  title: string
+  icon: string | null
+  sequence: number
+  buttons: {
+    code: string
+    name: string
+    icon: string
+    color: string
+    sequence: number
+    display_mode: 'auto' | 'icon' | 'text' | 'icon_text'
+  }[]
+}
+
 export interface DesignPackage {
-  format: 'sweet.design/1'
+  format: 'sweet.design/1' | 'sweet.design/2'
   table_code: string
-  fields: { code: string }[] | null
-  relations: { table_code: string; document_tab: string; fields: { code: string }[] | null }[] | null
+  fields: DesignField[] | null
+  relations: {
+    table_code: string
+    document_tab: string
+    foreign_key: string
+    quantity_field: string
+    price_field: string
+    amount_field: string
+    fields: DesignField[] | null
+  }[] | null
+  menus?: DesignMenu[]
   widths: Record<string, { form_span: number; detail_span: number }>
   layout: FormLayout | null
 }
 
-export type DesignArea = 'list' | 'form' | 'tabs' | 'widths' | 'rules'
+export type DesignArea = 'list' | 'form' | 'tabs' | 'widths' | 'rules' | 'fields' | 'relations' | 'menus' | 'buttons'
 
 export interface DesignReview {
   labels: Record<string, string>
@@ -384,9 +417,9 @@ export const useTableApi = () => {
       layout_edit: { layout, widths },
     })).data
 
-  const exportDesign = async (id: number) =>
+  const exportDesign = async (id: number, module = false) =>
     (await instance.get<ResponseData<DesignPackage>>(
-      `/admin/table/id/${id}?view=design-package`, localLoadingRequestConfig,
+      `/admin/table/id/${id}?view=design-package${module ? '&scope=module' : ''}`, localLoadingRequestConfig,
     )).data.data
 
   const importDesign = async (
@@ -396,7 +429,10 @@ export const useTableApi = () => {
   ) => (await instance.put<ResponseData<DesignReview>>(`/admin/table/${table.id}`, {
     id: table.id,
     table_name: table.table_name,
-    layout_edit: { transfer: { mode: revision ? 'apply' : 'check', package: data, revision } },
+    layout_edit: { transfer: {
+      mode: revision ? 'apply' : 'check', package: data, revision,
+      scope: data.format === 'sweet.design/2' ? 'module' : undefined,
+    } },
   }, localLoadingRequestConfig)).data.data
 
   const deleteTable = async (id: number) => {

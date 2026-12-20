@@ -8,7 +8,7 @@
 - [平台管理员使用手册](user-guide/PlatformAdministrationGuide.md)：权限、Metadata、Organization、Integration和平台配置。
 - [低代码配置手册](user-guide/LowCodeManual.md)：低代码表、按钮、发布和配置示例。
 - [业务应用设计图解](user-guide/LowCodeManual.md#24-业务应用设计图解)：以 TMS 运单演示列表、表单、详情、主子表和业务规则如何配合。
-- [设计配置包迁移](user-guide/LowCodeManual.md#25-设计配置包迁移)：从开发环境导出单个业务对象，在目标环境预检、备份、应用和恢复。
+- [设计配置包迁移](user-guide/LowCodeManual.md#25-设计配置包迁移)：选择「仅设计」或「业务模块」，核对 TMS 运单的主子表、菜单和按钮差异，备份、应用与恢复。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

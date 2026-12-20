@@ -57,10 +57,11 @@ func (t *TableController) GetTableByID(ctx *gin.Context) {
 		return
 	}
 	if ctx.Query("view") == "design-package" {
-		if !t.allowDesignTransfer(ctx) {
+		scope := ctx.Query("scope")
+		if !t.allowDesignTransfer(ctx, scope, false) {
 			return
 		}
-		pkg, err := t.sysTableService.ExportDesign(ctx.Request.Context(), id)
+		pkg, err := t.sysTableService.ExportDesign(ctx.Request.Context(), id, scope)
 		if err != nil {
 			_ = ctx.Error(err)
 			return
@@ -268,7 +269,7 @@ func (t *TableController) UpdateTable(ctx *gin.Context) {
 		return
 	}
 	if data.LayoutEdit != nil && data.LayoutEdit.Transfer != nil {
-		if !t.allowDesignTransfer(ctx) {
+		if !t.allowDesignTransfer(ctx, data.LayoutEdit.Transfer.Scope, true) {
 			return
 		}
 		result, err := t.sysTableService.ImportDesign(ctx.Request.Context(), id, *data.LayoutEdit.Transfer)
@@ -286,17 +287,31 @@ func (t *TableController) UpdateTable(ctx *gin.Context) {
 	}
 }
 
-func (t *TableController) allowDesignTransfer(ctx *gin.Context) bool {
+func (t *TableController) allowDesignTransfer(ctx *gin.Context, scope string, write bool) bool {
 	user := ctx.MustGet("user").(model.SysUser)
-	allowed, err := t.sysMenuService.HasUserMenuButtonActionByMenuName(user.Id, "develop_database", "field_manager")
-	if err != nil {
-		_ = ctx.Error(err)
-		return false
+	required := map[string][]string{"develop_database": {"field_manager"}}
+	if scope == "module" {
+		required["develop_database"] = append(required["develop_database"], "query_field", "query_relation")
+		required["system_menu"] = []string{"query", "query_button"}
+		if write {
+			required["develop_database"] = append(required["develop_database"], "update_field", "update_relation")
+			required["system_menu"] = append(required["system_menu"], "update", "update_button")
+		}
 	}
-	if !allowed {
-		_ = ctx.Error(myerrors.ErrPermissionDenied)
+	for menu, actions := range required {
+		for _, action := range actions {
+			allowed, err := t.sysMenuService.HasUserMenuButtonActionByMenuName(user.Id, menu, action)
+			if err != nil {
+				_ = ctx.Error(err)
+				return false
+			}
+			if !allowed {
+				_ = ctx.Error(myerrors.ErrPermissionDenied)
+				return false
+			}
+		}
 	}
-	return allowed
+	return true
 }
 
 // DeleteTableById 根据ID删除表

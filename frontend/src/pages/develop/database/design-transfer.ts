@@ -14,24 +14,97 @@ export function parsePackage(text: string, tableCode: string, label: Label): Des
   } catch {
     throw new Error(label('invalid'))
   }
-  if (pkg?.format !== 'sweet.design/1' || !pkg.table_code || !('layout' in pkg))
+  if (
+    !['sweet.design/1', 'sweet.design/2'].includes(pkg?.format) ||
+    !pkg.table_code ||
+    !('layout' in pkg)
+  )
     throw new Error(label('invalid'))
   if (pkg.table_code !== tableCode) throw new Error(label('wrongTable'))
   return pkg
 }
 
+interface ChangeRow {
+  area: DesignArea
+  key?: string
+  before: string[]
+  after: string[]
+}
+type ModuleArea = 'fields' | 'relations' | 'menus' | 'buttons'
+type Item = { key: string; values: Record<string, string | number | null> }
+
+// Both manifests have already been matched and ordered by the server.
+function moduleItems(pkg: DesignPackage, label: Label) {
+  const items: Record<ModuleArea, Item[]> = { fields: [], relations: [], menus: [], buttons: [] }
+  const show = (visible: boolean) => label(visible ? 'visible' : 'hidden')
+  const names = new Map<string, string>()
+  function addFields(table: string, fields: DesignPackage['fields']) {
+    for (const f of fields ?? []) {
+      const key = table + '.' + f.code
+      if (!f.display || names.has(key)) continue
+      names.set(key, f.display.name)
+      items.fields.push({
+        key,
+        values: {
+          caption: f.display.name,
+          sequence: f.display.sequence,
+          listScene: show(f.list),
+          insert: label(f.insert),
+          update: label(f.update),
+          detail: show(f.detail) + (f.display.inherit_detail ? label('inherit') : ''),
+        },
+      })
+    }
+  }
+  addFields(pkg.table_code, pkg.fields)
+  for (const r of pkg.relations ?? []) {
+    addFields(r.table_code, r.fields)
+    items.relations.push({
+      key: r.table_code + '.' + r.foreign_key,
+      values: {
+        caption: r.document_tab,
+        quantity: r.quantity_field,
+        price: r.price_field,
+        amount: r.amount_field,
+      },
+    })
+  }
+  for (const m of pkg.menus ?? []) {
+    items.menus.push({
+      key: m.name,
+      values: { caption: m.title, icon: m.icon, sequence: m.sequence },
+    })
+    for (const b of m.buttons) {
+      items.buttons.push({
+        key: m.name + ' / ' + b.code,
+        values: {
+          caption: b.name,
+          mode: label(b.display_mode),
+          icon: b.icon,
+          color: b.color,
+          sequence: b.sequence,
+        },
+      })
+    }
+  }
+  return { items, names }
+}
+
 // Only render a server-validated package. Layout references index into this
 // package's own manifests (one-based), not the currently loaded database.
 export function designDiff(review: DesignReview, incoming: DesignPackage, label: Label) {
+  const oldModule = moduleItems(review.backup, label)
+  const nextModule = moduleItems(incoming, label)
   const changedWidths = Object.keys(incoming.widths).filter((code) => {
     const a = review.backup.widths[code]!,
       b = incoming.widths[code]!
     return a.form_span !== b.form_span || a.detail_span !== b.detail_span
   })
-  function describe(pkg: DesignPackage, area: DesignArea): string[] {
+  function describe(pkg: DesignPackage, area: Exclude<DesignArea, ModuleArea>): string[] {
     const layout = pkg.layout
+    const module = pkg === incoming ? nextModule : oldModule
     const title = (code: string, table = pkg.table_code) =>
-      review.labels[table + '.' + code] || code
+      module.names.get(table + '.' + code) || review.labels[table + '.' + code] || code
     const field = (id: number) => title(pkg.fields![id - 1]!.code)
     const rel = (id: number) => pkg.relations?.[id - 1]
     const name = (id: number) => rel(id)?.document_tab
@@ -119,9 +192,22 @@ export function designDiff(review: DesignReview, incoming: DesignPackage, label:
         return (layout?.rules ?? []).map(summary)
     }
   }
-  return review.changes.map((area) => ({
-    area,
-    before: describe(review.backup, area),
-    after: describe(incoming, area),
-  }))
+  return review.changes.flatMap<ChangeRow>((area) => {
+    if (area === 'fields' || area === 'relations' || area === 'menus' || area === 'buttons') {
+      return nextModule.items[area].flatMap(({ key, values }, i) => {
+        const old = oldModule.items[area][i]!.values
+        const changed = Object.keys(values).filter((k) => old[k] !== values[k])
+        if (!changed.length) return []
+        const lines = (data: Item['values']) =>
+          changed.map(
+            (k) =>
+              label(k) +
+              ': ' +
+              (data[k] === '' || data[k] == null ? label('none') : String(data[k])),
+          )
+        return [{ area, key, before: lines(old), after: lines(values) }]
+      })
+    }
+    return [{ area, before: describe(review.backup, area), after: describe(incoming, area) }]
+  })
 }

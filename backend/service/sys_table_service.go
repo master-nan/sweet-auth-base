@@ -1208,6 +1208,10 @@ func (s *SysTableService) validatePhysicalRelationFields(
 	if err != nil {
 		return err
 	}
+	return validateRelationFields(mainTable, relatedTable, referenceKey, foreignKey, relationType, tab, quantity, price, amount)
+}
+
+func validateRelationFields(mainTable, relatedTable model.SysTable, referenceKey, foreignKey string, relationType enum.SysTableRelationType, tab, quantity, price, amount string) error {
 	referenceField, referenceOK := tableFieldByCode(mainTable.TableFields)[referenceKey]
 	foreignField, foreignOK := tableFieldByCode(relatedTable.TableFields)[foreignKey]
 	if !referenceOK || !foreignOK {

@@ -3,15 +3,23 @@ import type { DesignPackage, DesignReview } from '@/api/services/sys-table'
 import { parsePackage, designDiff } from './design-transfer'
 
 const label = (key: string) => key
+const field = (code: string) =>
+  ({ code, list: true, insert: 'edit', update: 'edit', detail: true }) as const
+const relation = (name: string, tab: string) => ({
+  table_code: name,
+  document_tab: tab,
+  foreign_key: 'waybill_id',
+  fields: [field('payer')],
+  quantity_field: '',
+  price_field: '',
+  amount_field: '',
+})
 const fixture = (): DesignPackage => ({
   format: 'sweet.design/1',
   table_code: 'waybill',
-  fields: [{ code: 'name' }, { code: 'status' }],
+  fields: [field('name'), field('status')],
   widths: { name: { form_span: 1, detail_span: 2 } },
-  relations: [
-    { table_code: 'cost', document_tab: '费用', fields: [{ code: 'payer' }] },
-    { table_code: 'income', document_tab: '收入', fields: [{ code: 'payer' }] },
-  ],
+  relations: [relation('cost', '费用'), relation('income', '收入')],
   layout: {
     columns: 2,
     sections: [{ title: '客户', field_ids: [2, 1] }],
@@ -43,6 +51,54 @@ const fixture = (): DesignPackage => ({
   },
 })
 describe('设计配置包', () => {
+  it('模块按表定位字段，仅展示有变化的权限场景、汇总和入口外观', () => {
+    const backup = fixture()
+    backup.format = 'sweet.design/2'
+    for (const r of backup.relations!) {
+      r.fields![0]!.display = { name: '付款方', sequence: 1, inherit_detail: true }
+    }
+    backup.menus = [
+      {
+        name: 'waybill',
+        title: '运单',
+        icon: 'list',
+        sequence: 1,
+        buttons: [
+          {
+            code: 'create',
+            name: '新增',
+            color: 'primary',
+            icon: 'add',
+            sequence: 1,
+            display_mode: 'auto',
+          },
+        ],
+      },
+    ]
+    const pkg = parsePackage(JSON.stringify(backup), 'waybill', label)
+    pkg.relations![1]!.fields![0]!.update = 'readonly'
+    pkg.relations![1]!.amount_field = 'total'
+    pkg.menus![0]!.title = '运单管理'
+    pkg.menus![0]!.buttons[0]!.name = '新增运单'
+    const rows = designDiff(
+      {
+        backup,
+        revision: 'ok',
+        labels: {},
+        applied: false,
+        changes: ['fields', 'relations', 'menus', 'buttons'],
+      },
+      pkg,
+      label,
+    )
+    expect(rows).toHaveLength(4)
+    expect(rows[0]!.key).toBe('income.payer')
+    expect(rows[0]!.before).toEqual(['update: edit'])
+    expect(rows[0]!.after).toEqual(['update: readonly'])
+    expect(rows[1]!.after[0]).toContain('amount: total')
+    expect(rows[2]!.after[0]).toContain('运单管理')
+    expect(rows[3]!.after[0]).toContain('新增运单')
+  })
   it('预先拒绝损坏的文件、未知版本及错误目标', () => {
     expect(() => parsePackage('{', 'waybill', label)).toThrow('invalid')
     expect(() =>

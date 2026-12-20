@@ -20,6 +20,7 @@ import (
 )
 
 const designFormat = "sweet.design/1"
+const moduleFormat = "sweet.design/2"
 const designSizeLimit = 2 << 20
 
 // IDs in Layout are one-based positions in the sorted field/relation manifests,
@@ -31,6 +32,7 @@ type DesignPackage struct {
 	Relations []designRelation       `json:"relations"`
 	Widths    map[string]designWidth `json:"widths"`
 	Layout    *model.FormLayout      `json:"layout"`
+	Menus     []designMenu           `json:"menus,omitempty"`
 }
 
 type designField struct {
@@ -43,6 +45,7 @@ type designField struct {
 	Detail     bool                              `json:"detail"`
 	Dictionary string                            `json:"dictionary,omitempty"`
 	Lookup     *metadata.RelationDisplayMetadata `json:"lookup,omitempty"`
+	Display    *fieldDisplay                     `json:"display,omitempty"`
 }
 
 type designRelation struct {
@@ -76,6 +79,8 @@ type designContext struct {
 	fieldIDs    []int
 	relationIDs []int
 	childIDs    [][]int
+	tables      map[int]model.SysTable
+	menus       []model.SysMenu
 }
 
 func designScene(visible, readonly bool) string {
@@ -88,14 +93,19 @@ func designScene(visible, readonly bool) string {
 	return "edit"
 }
 
-func designFields(table metadata.TableMetadata, foreign string) ([]designField, []int, error) {
+func (d *designContext) designFields(table metadata.TableMetadata, foreign string) ([]designField, []int, error) {
 	var fields []designField
 	ids := map[string]int{}
+	module := d.packageData.Format == moduleFormat
+	var raw map[string]model.SysTableField
+	if module {
+		raw = tableFieldByCode(d.tables[table.ID].TableFields)
+	}
 	for _, f := range table.Fields {
-		if f.TableID != table.ID || (!f.ListVisible && !f.InsertVisible && !f.UpdateVisible && !f.DetailVisible) {
+		if f.TableID != table.ID || (!module && !f.ListVisible && !f.InsertVisible && !f.UpdateVisible && !f.DetailVisible) {
 			continue
 		}
-		if foreign != "" && (f.SystemManaged || f.PrimaryKey || f.Code == foreign || (!f.InsertVisible && !f.UpdateVisible && !f.DetailVisible)) {
+		if foreign != "" && (f.SystemManaged || f.PrimaryKey || f.Code == foreign || (!module && !f.InsertVisible && !f.UpdateVisible && !f.DetailVisible)) {
 			continue
 		}
 		if ids[f.Code] != 0 {
@@ -105,6 +115,10 @@ func designFields(table metadata.TableMetadata, foreign string) ([]designField, 
 		field := designField{Code: f.Code, Type: f.StorageType, Input: f.UIComponent, List: foreign == "" && f.ListVisible, Insert: designScene(f.InsertVisible, f.InsertReadonly), Update: designScene(f.UpdateVisible, f.UpdateReadonly), Detail: f.DetailVisible, Lookup: f.Relation}
 		if f.DictionaryCode != nil {
 			field.Dictionary = *f.DictionaryCode
+		}
+		if module && !f.SystemManaged && !f.PrimaryKey && (f.Category == "" || f.Category == enum.NormalField) {
+			field.List = f.ListVisible
+			field.Display = &fieldDisplay{Name: f.DisplayName, Sequence: raw[f.Code].Sequence, InheritDetail: raw[f.Code].DetailVisible == nil}
 		}
 		fields = append(fields, field)
 	}
@@ -118,7 +132,10 @@ func designFields(table metadata.TableMetadata, foreign string) ([]designField, 
 
 // Read only the master and its configured one-to-many tabs. An uploaded file
 // cannot select additional tables, arbitrary column values or SQL.
-func readDesign(tx *gorm.DB, id int, lock bool) (*designContext, error) {
+func readDesign(tx *gorm.DB, id int, lock bool, scope string) (*designContext, error) {
+	if scope != "" && scope != "module" {
+		return nil, myerrors.ErrParamInvalid
+	}
 	locked := func(db *gorm.DB) *gorm.DB {
 		if lock {
 			return db.Clauses(clause.Locking{Strength: "UPDATE"})
@@ -126,7 +143,11 @@ func readDesign(tx *gorm.DB, id int, lock bool) (*designContext, error) {
 		return db
 	}
 	var master model.SysTable
-	if err := locked(tx).Preload("TableFields", locked).Preload("TableRelations", locked).First(&master, id).Error; err != nil {
+	query := locked(tx).Preload("TableFields", locked).Preload("TableRelations", locked)
+	if scope == "module" {
+		query = query.Preload("TableIndexes.IndexFields", locked).Preload("TableIndexes", locked)
+	}
+	if err := query.First(&master, id).Error; err != nil {
 		return nil, err
 	}
 	if !master.State {
@@ -136,14 +157,21 @@ func readDesign(tx *gorm.DB, id int, lock bool) (*designContext, error) {
 	pkg := &d.packageData
 	pkg.Format = designFormat
 	pkg.Table = d.master.Code
+	if scope == "module" {
+		pkg.Format = moduleFormat
+		d.tables = map[int]model.SysTable{id: master}
+		if err := d.loadMenus(locked(tx), locked); err != nil {
+			return nil, err
+		}
+	}
 	pkg.Widths = map[string]designWidth{}
 	for _, f := range d.master.Fields {
-		if f.TableID == id && !f.SystemManaged && (f.InsertVisible || f.UpdateVisible || f.DetailVisible) {
+		if f.TableID == id && !f.SystemManaged && (scope == "module" || f.InsertVisible || f.UpdateVisible || f.DetailVisible) {
 			pkg.Widths[f.Code] = designWidth{f.FormSpan, f.DetailSpan}
 		}
 	}
 	var err error
-	pkg.Fields, d.fieldIDs, err = designFields(d.master, "")
+	pkg.Fields, d.fieldIDs, err = d.designFields(d.master, "")
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +191,9 @@ func readDesign(tx *gorm.DB, id int, lock bool) (*designContext, error) {
 		}
 		for _, child := range children {
 			d.children[child.Id] = metadata.ProjectTable(child)
+			if d.tables != nil {
+				d.tables[child.Id] = child
+			}
 		}
 	}
 	key := func(rel metadata.RelationMetadata) string {
@@ -177,7 +208,7 @@ func readDesign(tx *gorm.DB, id int, lock bool) (*designContext, error) {
 		if i > 0 && key(link) == key(links[i-1]) {
 			return nil, myerrors.NewValidationError("明细关联键重复：" + link.DocumentTab)
 		}
-		fields, ids, err := designFields(child, link.ForeignKey)
+		fields, ids, err := d.designFields(child, link.ForeignKey)
 		if err != nil {
 			return nil, err
 		}
@@ -278,8 +309,8 @@ func (d *designContext) translate(source *model.FormLayout, export bool) (*model
 	return &layout, nil
 }
 
-func (s *SysTableService) ExportDesign(ctx context.Context, id int) (DesignPackage, error) {
-	d, err := readDesign(s.sysTableRepo.DBWithContext(ctx), id, false)
+func (s *SysTableService) ExportDesign(ctx context.Context, id int, scope string) (DesignPackage, error) {
+	d, err := readDesign(s.sysTableRepo.DBWithContext(ctx), id, false, scope)
 	if err != nil {
 		return DesignPackage{}, err
 	}
@@ -294,7 +325,7 @@ func parseDesign(raw json.RawMessage) (DesignPackage, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&pkg) != nil || pkg.Format != designFormat || pkg.Table == "" {
+	if dec.Decode(&pkg) != nil || (pkg.Format != designFormat && pkg.Format != moduleFormat) || pkg.Table == "" {
 		return pkg, invalid
 	}
 	// A missing layout or a missing boolean must not silently become a reset.
@@ -337,6 +368,9 @@ func (d *designContext) check(pkg DesignPackage) error {
 	local := d.packageData
 	if local.Table != pkg.Table {
 		return myerrors.NewValidationError("配置包与目标表编码不一致：" + pkg.Table + " / " + local.Table)
+	}
+	if local.Format != pkg.Format || (pkg.Format == designFormat && len(pkg.Menus) != 0) {
+		return myerrors.NewValidationError("配置包版本与迁移范围不符")
 	}
 	if err := compareFields(local.Table, local.Fields, pkg.Fields); err != nil {
 		return err
@@ -396,10 +430,24 @@ func (s *SysTableService) ImportDesign(ctx context.Context, id int, transfer req
 	if err != nil {
 		return review, err
 	}
+	var plan modulePlan
 	err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
-		d, err := readDesign(tx, id, transfer.Mode == "apply")
+		d, err := readDesign(tx, id, transfer.Mode == "apply", transfer.Scope)
 		if err != nil {
 			return err
+		}
+		review.Backup = d.packageData
+		backup, err := json.Marshal(review.Backup)
+		if err != nil {
+			return err
+		}
+		if len(backup) > designSizeLimit {
+			return myerrors.NewValidationError("目标备份超过 2 MiB，无法安全恢复")
+		}
+		if transfer.Scope == "module" {
+			if err = d.prepareModule(pkg, &plan); err != nil {
+				return err
+			}
 		}
 		if err = d.check(pkg); err != nil {
 			return err
@@ -411,8 +459,7 @@ func (s *SysTableService) ImportDesign(ctx context.Context, id int, transfer req
 		if err = d.validate(layout); err != nil {
 			return err
 		}
-		review.Backup = d.packageData
-		review.Changes = designChanges(review.Backup, pkg)
+		review.Changes = append(plan.areas, designChanges(review.Backup, pkg)...)
 		review.Labels = map[string]string{}
 		addLabels := func(table metadata.TableMetadata, fields []designField) {
 			names := make(map[string]string, len(table.Fields))
@@ -431,11 +478,11 @@ func (s *SysTableService) ImportDesign(ctx context.Context, id int, transfer req
 				}
 			}
 		}
-		pair, err := json.Marshal([]DesignPackage{review.Backup, pkg})
+		incoming, err := json.Marshal(pkg)
 		if err != nil {
 			return err
 		}
-		review.Revision = fmt.Sprintf("%x", sha256.Sum256(pair))
+		review.Revision = fmt.Sprintf("%x", sha256.Sum256(append(backup, incoming...)))
 		if transfer.Mode == "check" {
 			return nil
 		}
@@ -465,6 +512,9 @@ func (s *SysTableService) ImportDesign(ctx context.Context, id int, transfer req
 				return err
 			}
 		}
+		if err := plan.apply(tx); err != nil {
+			return err
+		}
 		review.Applied = true
 		return nil
 	})
@@ -473,6 +523,11 @@ func (s *SysTableService) ImportDesign(ctx context.Context, id int, transfer req
 	}
 	if review.Applied {
 		s.RefreshCache(id)
+		for childID := range plan.refresh {
+			if childID != id {
+				s.RefreshCache(childID)
+			}
+		}
 	}
 	return review, nil
 }
