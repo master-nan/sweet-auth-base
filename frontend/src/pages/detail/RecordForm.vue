@@ -15,9 +15,13 @@
       :fields-heading="hasDetails ? t('ui.basicInfo') : ''"
       @submit="handleSubmit"
     >
-      <template v-if="hasDetails" #custom-fields>
+      <template v-if="hasDetails" #custom-fields="{ formData, fieldOptions }">
         <document-details
           ref="detailEditor"
+          :master-data="formData"
+          :original="originalHeader"
+          :master-fields="tableFields"
+          :field-options="fieldOptions"
           :layout="table?.form_layout"
           :relations="table?.table_relations || []"
           :table-code="tableCode"
@@ -193,6 +197,7 @@ async function loadForm() {
   }
 
   loadError.value = ''
+  originalHeader = {}
   editData.value = null
   formVisible.value = true
 
@@ -264,7 +269,16 @@ async function handleSubmit(formPayload: {
   saving.value = true
   try {
     if (hasDetails.value && !detailEditor.value) throw new Error(t('document.notReady'))
-    const details = hasDetails.value ? { details: detailEditor.value!.changes() } : {}
+    const changes = hasDetails.value ? detailEditor.value!.changes() : undefined
+    const warnings = detailEditor.value?.warnings?.() ?? []
+    if (warnings.length) {
+      const confirmed = await new Promise<boolean>(resolve => {
+        $q.dialog({ title: t('rules.confirm'), message: warnings.join('；'), cancel: true })
+          .onOk(() => resolve(true)).onDismiss(() => resolve(false))
+      })
+      if (!confirmed) return
+    }
+    const details = changes ? { details: changes, ...(warnings.length && { confirm_warnings: true }) } : {}
     const result =
       mode.value === 'edit' && recordId.value
         ? await generalizationApi.updateGeneralization({

@@ -1,4 +1,7 @@
 <template>
+  <div v-if="locks.length" class="q-pa-sm text-warning">
+    <q-icon name="lock_outline" /> {{ locks.map((r) => r.name).join(' / ') }}
+  </div>
   <q-markup-table flat dense square class="line-preview">
     <thead>
       <tr>
@@ -83,9 +86,10 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { TableField, TableRelation } from '@/api/services/sys-table'
+import type { DocumentRule, TableField, TableRelation } from '@/api/services/sys-table'
+import { activeLocks, applyLineDefaults, type RuleGroup } from '@/pages/detail/document-rules'
 import { getFieldControlType } from '@/utils/field-metadata'
 import { fieldAccess, type FieldScene } from '@/utils/field-layout'
 import { documentTotals } from '@/pages/detail/document-lines'
@@ -95,10 +99,25 @@ const props = defineProps<{
   relation: TableRelation
   scene: FieldScene
   preview: boolean
+  rules?: DocumentRule[]
+  master?: Record<string, string>
+  masterFields?: TableField[]
 }>()
-const emit = defineEmits<{ move: [id: number, target: number] }>()
+const emit = defineEmits<{ move: [id: number, target: number]; sample: [group: RuleGroup] }>()
 const { t } = useI18n()
-const edit = computed(() => props.preview && props.scene !== 'detail')
+const locks = computed(() =>
+  props.preview
+    ? activeLocks(
+        props.rules ?? [],
+        props.relation.id,
+        props.masterFields ?? [],
+        props.master ?? {},
+        {},
+        props.scene,
+      )
+    : [],
+)
+const edit = computed(() => props.preview && props.scene !== 'detail' && !locks.value.length)
 const drag = ref<number | null>(null)
 function drop(target: number) {
   if (drag.value !== null) emit('move', drag.value, target)
@@ -121,14 +140,48 @@ const rows = ref<Row[]>(
 )
 let next = 2
 function addRow() {
-  rows.value.push({ key: String(++next), scene: 'insert', data: {} })
+  const data = {}
+  const master = props.master ?? {}
+  // The design preview uses labels as sample values, not live relation records.
+  const options = Object.fromEntries(
+    Object.entries(master).map(([k, value]) => [k, [{ value, label: value }]]),
+  )
+  applyLineDefaults(
+    props.rules ?? [],
+    props.relation.id,
+    props.fields,
+    props.masterFields ?? [],
+    master,
+    data,
+    props.scene,
+    options,
+  )
+  rows.value.push({ key: String(++next), scene: 'insert', data })
 }
 const modes = computed(() =>
   rows.value.length ? [...new Set(rows.value.map((r) => r.scene))] : [props.scene],
 )
 const columns = computed(() =>
-  props.fields.filter((f) => modes.value.some((m) => fieldAccess(f, m) !== 'hidden')),
+  props.fields
+    .filter((f) => modes.value.some((m) => fieldAccess(f, m) !== 'hidden'))
+    .map((f) =>
+      locks.value.some((r) => !r.field_id || r.field_id === f.id)
+        ? { ...f, is_insert_readonly: true, is_update_readonly: true }
+        : f,
+    ),
 )
+if (props.preview)
+  watch(
+    modes,
+    () =>
+      emit('sample', {
+        relation: props.relation,
+        lines: rows.value,
+        columns: props.fields,
+        scenes: modes.value,
+      }),
+    { immediate: true },
+  )
 const visible = (code?: string) =>
   columns.value.some(
     (f) => f.field_code === code && modes.value.every((m) => fieldAccess(f, m) !== 'hidden'),

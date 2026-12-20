@@ -19,6 +19,9 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 	if err != nil {
 		return err
 	}
+	if edit.Layout.Rules == nil && table.FormLayout != nil {
+		edit.Layout.Rules = table.FormLayout.Rules
+	}
 	if err := validateFormLayout(edit, metadata.ProjectTable(table), func(childID int) (metadata.TableMetadata, error) {
 		child, err := s.sysTableRepo.GetTableById(ctx, childID)
 		return metadata.ProjectTable(child), err
@@ -93,6 +96,7 @@ func validateFormLayout(edit *request.FormLayoutEdit, table metadata.TableMetada
 			tabs[r.ID] = r
 		}
 	}
+	children := map[int]metadata.TableMetadata{}
 	for _, tab := range layout.Tabs {
 		relation, ok := tabs[tab.RelationID]
 		if !ok {
@@ -104,6 +108,7 @@ func validateFormLayout(edit *request.FormLayoutEdit, table metadata.TableMetada
 			return err
 		}
 		columns := map[int]bool{}
+		children[tab.RelationID] = target
 		for _, f := range target.Fields {
 			if f.TableID == relation.RelatedTableID && !f.SystemManaged && !f.PrimaryKey && f.Code != relation.ForeignKey &&
 				(f.InsertVisible || f.UpdateVisible || f.DetailVisible) {
@@ -117,5 +122,5 @@ func validateFormLayout(edit *request.FormLayoutEdit, table metadata.TableMetada
 			delete(columns, id)
 		}
 	}
-	return nil
+	return validateDocumentRules(layout.Rules, table, children)
 }

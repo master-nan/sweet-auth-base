@@ -248,7 +248,7 @@ func (gc *GeneralizationController) DetailByCode(ctx *gin.Context) {
 	resp.SetData(data)
 }
 
-func (gc *GeneralizationController) saveDocument(ctx *gin.Context, resp *response.Response, master model.SysTable, id int, data map[string]interface{}, changes []request.DocumentChanges) {
+func (gc *GeneralizationController) saveDocument(ctx *gin.Context, resp *response.Response, master model.SysTable, id int, data map[string]interface{}, changes []request.DocumentChanges, confirmed bool) {
 	sections := make([]service.DocumentSection, 0, len(changes))
 	seen := map[int]bool{}
 	for _, change := range changes {
@@ -279,9 +279,13 @@ func (gc *GeneralizationController) saveDocument(ctx *gin.Context, resp *respons
 			}
 		}
 		section.Changes = change
+		if err := gc.generalizationService.CheckDocumentOwner(ctx.Request.Context(), section.Table.Id, master.Id); err != nil {
+			_ = ctx.Error(err)
+			return
+		}
 		sections = append(sections, section)
 	}
-	result, err := gc.generalizationService.SaveDocument(ctx.Request.Context(), master, id, data, sections)
+	result, err := gc.generalizationService.SaveDocumentConfirmed(ctx.Request.Context(), master, id, data, sections, confirmed)
 	if err != nil {
 		_ = ctx.Error(err)
 		return
@@ -314,8 +318,12 @@ func (gc *GeneralizationController) Create(ctx *gin.Context) {
 		return
 	}
 	data.MenuId = menuId
-	if data.Details != nil {
-		gc.saveDocument(ctx, resp, table, 0, data.Data, data.Details)
+	if err := gc.generalizationService.CheckDocumentOwner(ctx.Request.Context(), table.Id, 0); err != nil {
+		_ = ctx.Error(err)
+		return
+	}
+	if data.Details != nil || table.FormLayout != nil && len(table.FormLayout.Rules) > 0 {
+		gc.saveDocument(ctx, resp, table, 0, data.Data, data.Details, data.ConfirmWarnings)
 		return
 	}
 	if err := gc.generalizationService.Create(ctx.Request.Context(), table, data.Data); err != nil {
@@ -349,8 +357,12 @@ func (gc *GeneralizationController) Update(ctx *gin.Context) {
 		return
 	}
 	data.MenuId = menuId
-	if data.Details != nil {
-		gc.saveDocument(ctx, resp, table, data.Id, data.Data, data.Details)
+	if err := gc.generalizationService.CheckDocumentOwner(ctx.Request.Context(), table.Id, 0); err != nil {
+		_ = ctx.Error(err)
+		return
+	}
+	if data.Details != nil || table.FormLayout != nil && len(table.FormLayout.Rules) > 0 {
+		gc.saveDocument(ctx, resp, table, data.Id, data.Data, data.Details, data.ConfirmWarnings)
 		return
 	}
 	if err := gc.generalizationService.UpdateWithDataPermission(
@@ -389,6 +401,10 @@ func (gc *GeneralizationController) Delete(ctx *gin.Context) {
 		return
 	}
 	data.MenuId = menuId
+	if err := gc.generalizationService.CheckDocumentOwner(ctx.Request.Context(), table.Id, 0); err != nil {
+		_ = ctx.Error(err)
+		return
+	}
 	if err := gc.generalizationService.DeleteWithDataPermission(
 		ctx.Request.Context(),
 		table,
@@ -419,6 +435,10 @@ func (gc *GeneralizationController) BatchDelete(ctx *gin.Context) {
 	}
 	_, err = gc.resolveLowCodeMenuId(ctx, data.MenuId, table.TableCode, enum.ButtonActionBatchDelete)
 	if err != nil {
+		_ = ctx.Error(err)
+		return
+	}
+	if err := gc.generalizationService.CheckDocumentOwner(ctx.Request.Context(), table.Id, 0); err != nil {
 		_ = ctx.Error(err)
 		return
 	}

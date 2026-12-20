@@ -138,7 +138,27 @@ export interface TableRelationUpdateReq extends TableRelationCreateReq {
   id: number
 }
 
+export type DocumentRuleKind = 'calculate' | 'fill' | 'lock' | 'validate'
+export interface DocumentRule {
+  kind: DocumentRuleKind
+  name: string
+  enabled: boolean
+  source_id?: number
+  relation_id?: number
+  field_id?: number
+  match?: string
+  left_id?: number
+  right_id?: number
+  metric?: 'amount' | 'quantity'
+  operation?: 'add' | 'subtract' | 'warn' | 'block'
+  precision?: number
+  position?: 'header' | 'footer'
+  scenes?: ('insert' | 'update' | 'detail')[]
+  message?: string
+}
+
 export interface FormLayout {
+  rules?: DocumentRule[]
   columns: 1 | 2 | 3
   sections: { title: string; field_ids: number[] }[]
   tabs: { relation_id: number; field_ids: number[] }[]

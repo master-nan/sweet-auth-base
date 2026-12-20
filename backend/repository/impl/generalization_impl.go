@@ -245,6 +245,13 @@ func (g *GeneralizationRepositoryImpl) WithDocumentDB(tx *gorm.DB) repository.Do
 	return &GeneralizationRepositoryImpl{db: tx}
 }
 
+// A partial permission-filtered set cannot validate the total of a document.
+func (g *GeneralizationRepositoryImpl) DocumentRowCount(ctx context.Context, table model.SysTable, key string, value interface{}) (int64, error) {
+	var n int64
+	err := activeRowQuery(g.db.WithContext(ctx).Table(table.TableCode), table).Where(map[string]interface{}{key: value}).Count(&n).Error
+	return n, err
+}
+
 func (g *GeneralizationRepositoryImpl) DocumentRows(ctx context.Context, table model.SysTable, key string, value interface{}, permission repository.GeneralizationPermission) ([]map[string]interface{}, error) {
 	query, err := util.ApplyGeneralizationPermission(activeRowQuery(g.db.WithContext(ctx).Table(table.TableCode), table), permission, table)
 	if err != nil {

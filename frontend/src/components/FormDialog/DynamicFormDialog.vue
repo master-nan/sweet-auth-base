@@ -115,7 +115,7 @@
         </div>
 
         <!-- 自定义内容插槽 -->
-        <slot name="custom-fields" :form-data="formData"></slot>
+        <slot name="custom-fields" :form-data="formData" :field-options="fieldOptionsMap"></slot>
 
         <!-- 隐藏的提交按钮，用于表单提交 -->
         <button type="submit" class="hidden" />

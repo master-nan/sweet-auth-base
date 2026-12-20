@@ -150,9 +150,29 @@ type SysRoleMenuButton struct {
 
 // FormLayout 只引用元数据 ID；可见性、只读、占宽和合计仍由字段与关系定义。
 type FormLayout struct {
-	Columns  int           `json:"columns"`
-	Sections []FormSection `json:"sections"`
-	Tabs     []FormTab     `json:"tabs"`
+	Columns  int            `json:"columns"`
+	Sections []FormSection  `json:"sections"`
+	Tabs     []FormTab      `json:"tabs"`
+	Rules    []DocumentRule `json:"rules,omitempty"`
+}
+
+// DocumentRule 引用主表字段、单据关系和明细列，不接收 SQL 或脚本。
+type DocumentRule struct {
+	Kind       string   `json:"kind"`
+	Name       string   `json:"name"`
+	Enabled    bool     `json:"enabled"`
+	SourceID   int      `json:"source_id,omitempty"`
+	RelationID int      `json:"relation_id,omitempty"`
+	FieldID    int      `json:"field_id,omitempty"`
+	Match      string   `json:"match,omitempty"`
+	LeftID     int      `json:"left_id,omitempty"`
+	RightID    int      `json:"right_id,omitempty"`
+	Metric     string   `json:"metric,omitempty"`
+	Operation  string   `json:"operation,omitempty"`
+	Precision  int      `json:"precision"`
+	Position   string   `json:"position,omitempty"`
+	Scenes     []string `json:"scenes,omitempty"`
+	Message    string   `json:"message,omitempty"`
 }
 
 type FormSection struct {

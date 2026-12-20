@@ -10,10 +10,11 @@ package request
 // table_code 必填
 // data 必填
 type GeneralizationCreateReq struct {
-	Details   []DocumentChanges      `json:"details"`
-	TableCode string                 `json:"table_code" binding:"required"`
-	Data      map[string]interface{} `json:"data" binding:"required"`
-	MenuId    int                    `json:"menu_id"`
+	ConfirmWarnings bool                   `json:"confirm_warnings"`
+	Details         []DocumentChanges      `json:"details"`
+	TableCode       string                 `json:"table_code" binding:"required"`
+	Data            map[string]interface{} `json:"data" binding:"required"`
+	MenuId          int                    `json:"menu_id"`
 }
 
 // GeneralizationUpdateReq 通用更新请求
@@ -21,11 +22,12 @@ type GeneralizationCreateReq struct {
 // table_code 必填
 // data 必填
 type GeneralizationUpdateReq struct {
-	Details   []DocumentChanges      `json:"details"`
-	Id        int                    `json:"id" binding:"required"`
-	TableCode string                 `json:"table_code" binding:"required"`
-	Data      map[string]interface{} `json:"data" binding:"required"`
-	MenuId    int                    `json:"menu_id"`
+	ConfirmWarnings bool                   `json:"confirm_warnings"`
+	Details         []DocumentChanges      `json:"details"`
+	Id              int                    `json:"id" binding:"required"`
+	TableCode       string                 `json:"table_code" binding:"required"`
+	Data            map[string]interface{} `json:"data" binding:"required"`
+	MenuId          int                    `json:"menu_id"`
 }
 
 // GeneralizationDeleteReq 通用删除请求

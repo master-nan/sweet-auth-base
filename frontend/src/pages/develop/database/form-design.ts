@@ -35,7 +35,12 @@ export function reconcileLayout(
     ),
   }))
   return {
-    layout: { columns: previous?.columns ?? 2, sections, tabs },
+    layout: {
+      columns: previous?.columns ?? 2,
+      sections,
+      tabs,
+      rules: previous?.rules ?? table.form_layout?.rules ?? [],
+    },
     widths: (draft?.widths ?? []).filter((w) => fields.some((f) => f.id === w.field_id)),
   }
 }

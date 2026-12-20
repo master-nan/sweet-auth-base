@@ -71,14 +71,23 @@ func (gs *GeneralizationService) ReadDocumentRows(ctx context.Context, section D
 }
 
 func (gs *GeneralizationService) SaveDocument(ctx context.Context, table model.SysTable, id int, data map[string]interface{}, sections []DocumentSection) (int, error) {
+	return gs.SaveDocumentConfirmed(ctx, table, id, data, sections, false)
+}
+
+func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, table model.SysTable, id int, data map[string]interface{}, sections []DocumentSection, confirmed bool) (int, error) {
 	repo, ok := gs.generalizationRepo.(repository.DocumentRepository)
 	if !ok {
 		return 0, myerrors.ErrDataPermissionRuntimeFailed
 	}
-	err := RunInTransaction(ctx, repo.DBWithContext(ctx), func(tx *gorm.DB) error {
+	rules, err := gs.resolveDocumentRules(ctx, table)
+	if err != nil {
+		return 0, err
+	}
+	err = RunInTransaction(ctx, repo.DBWithContext(ctx), func(tx *gorm.DB) error {
 		records := repo.WithDocumentDB(tx)
 		service := *gs
 		service.generalizationRepo, service.permissionRepo = records, records
+		var before map[string]any
 		if id == 0 {
 			newID, err := service.createRow(ctx, table, data, nil)
 			if err != nil {
@@ -94,6 +103,7 @@ func (gs *GeneralizationService) SaveDocument(ctx context.Context, table model.S
 			if err != nil {
 				return err
 			}
+			before = original
 			for _, relation := range table.TableRelations {
 				if relation.DocumentTab == "" {
 					continue
@@ -112,11 +122,14 @@ func (gs *GeneralizationService) SaveDocument(ctx context.Context, table model.S
 			return err
 		}
 		for _, section := range sections {
+			if err := rules.prepare(ctx, &service, before, master, &section); err != nil {
+				return err
+			}
 			if err := service.saveDocumentSection(ctx, records, section, master); err != nil {
 				return err
 			}
 		}
-		return nil
+		return rules.validate(ctx, &service, records, master, confirmed)
 	})
 	if err != nil {
 		return 0, err

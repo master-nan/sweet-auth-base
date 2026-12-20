@@ -1,7 +1,11 @@
 <template>
   <section v-if="tabs.length" ref="host" class="document-details" :class="{ 'is-readonly': readonly }" :aria-label="t('document.details')">
+    <div v-if="headerTotals.length" class="rule-summary" aria-live="polite">
+      <span v-for="item in headerTotals" :key="item.name">{{ item.name }} <b>{{ item.value }}</b></span>
+    </div>
     <header class="document-heading">
       <h3><q-icon name="table_rows" />{{ t('document.details') }}</h3>
+      <span v-if="activeGroup?.locks.length" class="text-caption text-warning"><q-icon name="lock_outline" /> {{ activeGroup.locks.map(r => r.name).join(' / ') }}</span>
       <q-btn
         v-if="ready && !readonly && activeGroup?.create"
         type="button" outline dense no-caps color="primary" icon="add"
@@ -119,6 +123,11 @@
           </tfoot>
         </q-markup-table>
       </section>
+      <div v-if="footerTotals.length" class="rule-summary" aria-live="polite">
+        <span v-for="item in footerTotals" :key="item.name">{{ item.name }} <b>{{ item.value }}</b></span>
+      </div>
+      <div v-for="message in result.errors" :key="message" role="alert" class="q-pa-sm text-negative">{{ message }}</div>
+      <div v-for="message in result.warnings" :key="message" class="q-pa-sm text-warning">{{ message }}</div>
     </template>
   </section>
 </template>
@@ -140,13 +149,17 @@ import { buildColumnFormat, hydrateRelationLookups, type LookupMap } from '@/uti
 import {
   documentRelations,
   documentFields,
-  documentTotals,
   draftLines,
   lineChanges,
   type LineDraft,
 } from './document-lines'
+import { activeLocks, applyLineDefaults, runDocumentRules, visibleTotals, type FieldOptions } from './document-rules'
 
 const props = defineProps<{
+  masterData?: Record<string, unknown>
+  original?: Record<string, unknown>
+  masterFields?: TableField[]
+  fieldOptions?: FieldOptions
   layout?: FormLayout | undefined
   relations: TableRelation[]
   tableCode: string
@@ -192,13 +205,22 @@ let nextKey = 0
 const host = ref<HTMLElement>()
 const persistedScene = (group: { update: boolean }): 'detail' | 'update' =>
   props.readonly || !group.update ? 'detail' : 'update'
+const scene = computed<FieldScene>(() => props.readonly ? 'detail' : props.masterId ? 'update' : 'insert')
+const rules = computed(() => props.layout?.rules ?? [])
 const sections = computed(() => groups.value.map(group => {
   const existing = persistedScene(group)
   const scenes = new Set<FieldScene>(group.lines.map(line => line.data.id ? existing : 'insert'))
   if (!scenes.size) scenes.add(!props.readonly && group.create ? 'insert' : existing)
   const modes = [...scenes]
-  return { ...group, scenes: modes, columns: group.fields.filter(f => modes.some(s => fieldAccess(f, s) !== 'hidden')) }
+  const locks = activeLocks(rules.value, group.relation.id, props.masterFields ?? [], props.masterData ?? {}, props.original ?? {}, scene.value)
+  const columns = group.fields.filter(f => modes.some(s => fieldAccess(f, s) !== 'hidden')).map(f =>
+    locks.some(r => !r.field_id || r.field_id === f.id)
+      ? { ...f, is_insert_readonly: true, is_update_readonly: true } : f)
+  return { ...group, scenes: modes, columns, locks, create: group.create && !locks.length, remove: group.remove && !locks.length }
 }))
+const result = computed(() => runDocumentRules(rules.value, sections.value, scene.value))
+const headerTotals = computed(() => result.value.summaries.filter(t => t.position === 'header'))
+const footerTotals = computed(() => result.value.summaries.filter(t => t.position === 'footer'))
 watch(
   [tabs, () => props.tableCode, () => props.masterId, () => props.menuId, reload, () => props.readonly],
   async ([items, code, id, menuId], _, onCleanup) => {
@@ -245,32 +267,17 @@ watch(
 )
 
 const activeGroup = computed(() => sections.value.find(g => g.relation.id === active.value))
-const subtotal = computed(() => {
-  const group = activeGroup.value
-  if (!group) return
-  const visible = (code?: string) => group.columns.some(f =>
-    f.field_code === code && group.scenes.every(s => fieldAccess(f, s) !== 'hidden'),
-  )
-  const { quantity_field: qty, amount_field: amount, price_field: price } = group.relation
-  const qtyColumn = visible(qty) ? qty : undefined
-  const amountColumn = amount ? (visible(amount) ? amount : undefined) : (qtyColumn && visible(price) ? price : undefined)
-  const settings = {
-    ...(qtyColumn && { quantity_field: qtyColumn }),
-    ...(amountColumn && (amount ? { amount_field: amountColumn } : { price_field: amountColumn })),
-  }
-  return { ...documentTotals(settings, group.lines), qtyColumn, amountColumn }
-})
+const subtotal = computed(() => activeGroup.value && visibleTotals(activeGroup.value))
 const isNumeric = (field: TableField) =>
   [SysTableFieldType.INT, SysTableFieldType.SMALLINT, SysTableFieldType.BIGINT, SysTableFieldType.DECIMAL].includes(field.field_type)
 function addLine(group: Group) {
-  group.lines.push({
-    key: 'new-' + ++nextKey,
-    data: Object.fromEntries(
+  const data = Object.fromEntries(
       group.fields
         .filter((f) => f.is_insert_show)
         .map((f) => [f.field_code, defaultValueForField(f)]),
-    ),
-  })
+    )
+  applyLineDefaults(rules.value, group.relation.id, group.fields, props.masterFields ?? [], props.masterData ?? {}, data, scene.value, props.fieldOptions ?? {})
+  group.lines.push({ key: 'new-' + ++nextKey, data })
   void nextTick(() => host.value?.querySelector<HTMLElement>(
     '[data-relation-id="' + group.relation.id + '"] tbody tr:last-child td[data-field] :is(input:not([type=hidden]):not([readonly]):not([disabled]), textarea:not([readonly]), [role=combobox])',
   )?.focus())
@@ -285,7 +292,8 @@ function display(group: Group, field: TableField, data: Record<string, any>) {
 }
 function changes() {
   if (!ready.value || failure.value) throw new Error(failure.value || t('document.notReady'))
-  return groups.value
+  if (result.value.errors.length) throw new Error(result.value.errors[0])
+  const changes = groups.value
     .map((g) =>
       lineChanges(
         g.relation.id,
@@ -295,11 +303,33 @@ function changes() {
       ),
     )
     .filter((c) => c.added.length || c.updated.length || c.deleted.length)
+  for (const change of changes) {
+    const group = sections.value.find(g => g.relation.id === change.relation_id)!
+    for (const lock of group.locks) {
+      const code = group.fields.find(f => f.id === lock.field_id)?.field_code
+      if (!code || change.added.length || change.deleted.length || change.updated.some(u => Object.hasOwn(u.data, code))) {
+        throw new Error(lock.name + '：' + t('rules.pendingLock'))
+      }
+    }
+  }
+  return changes
 }
-defineExpose({ changes })
+defineExpose({ changes, warnings: () => result.value.warnings })
 </script>
 
 <style scoped lang="scss">
+.rule-summary {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding: 12px 20px;
+  background: var(--app-surface-muted);
+  border-block: 1px solid var(--app-border);
+  font-variant-numeric: tabular-nums;
+  b { margin-inline-start: 8px; color: var(--q-primary); font-size: 16px; }
+}
 .document-details {
   min-width: 0;
   padding: 0 var(--document-gutter, 16px) 20px;

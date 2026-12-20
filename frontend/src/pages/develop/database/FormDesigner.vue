@@ -15,6 +15,7 @@
             @click="source = selectedTab ? active : 0"
           />
           <q-tab name="design" icon="view_quilt" :label="t('studio.design')" />
+          <q-tab name="rules" icon="account_tree" :label="t('rules.title')" />
         </q-tabs>
         <span v-else class="muted">{{ t('studio.sample') }}</span>
         <q-space />
@@ -25,7 +26,7 @@
             color="primary"
             icon="arrow_back"
             :label="t('studio.back')"
-            @click="mode = 'design'"
+            @click="mode = previousMode"
           />
           <template v-else>
             <q-btn
@@ -54,7 +55,7 @@
               color="primary"
               icon="visibility"
               :label="t('studio.preview')"
-              @click="mode = 'preview'"
+              @click="openPreview"
             />
             <q-btn-dropdown
               outline
@@ -75,7 +76,7 @@
               unelevated
               color="primary"
               icon="save"
-              :label="t('studio.apply')"
+              :label="t(mode === 'rules' ? 'rules.save' : 'studio.apply')"
               @click="save"
             />
           </template>
@@ -90,7 +91,20 @@
           ><q-btn flat icon="refresh" :label="t('studio.reload')" @click="refresh()" /></template
       ></q-banner>
       <template v-else-if="table">
-        <div v-if="mode === 'config'" class="config">
+        <document-rule-studio
+          v-if="mode === 'rules'"
+          :table="table"
+          :tabs="tabs"
+          :layout="layout"
+          :children="children"
+          v-model:scene="scene"
+          v-model:index="ruleIndex"
+          @change="setRules"
+          @field="emit('field', $event, tableCode)"
+          @relation="emit('relation', $event)"
+          @add-relation="emit('addRelation')"
+        />
+        <div v-else-if="mode === 'config'" class="config">
           <q-tabs v-model="source" align="left" active-color="primary" inline-label no-caps dense>
             <q-tab :name="0" :label="table.table_name" />
             <q-tab
@@ -382,6 +396,13 @@
                 class="paper lines"
                 :class="{ selected: !preview && selectedTab }"
               >
+                <div v-if="preview" class="trial-summary">
+                  <span
+                    v-for="s in sampleResult.summaries.filter((x) => x.position === 'header')"
+                    :key="s.name"
+                    >{{ s.name }} <b>{{ s.value }}</b></span
+                  >
+                </div>
                 <q-tabs
                   dense
                   no-caps
@@ -415,8 +436,25 @@
                     :relation="r"
                     :scene="scene"
                     :preview="preview"
+                    :rules="layout.rules ?? []"
+                    :master="values"
+                    :master-fields="table.table_fields"
+                    @sample="samples[r.id] = $event"
                     @move="moveColumn"
                   />
+                </div>
+                <div v-if="preview" class="trial-summary">
+                  <span
+                    v-for="s in sampleResult.summaries.filter((x) => x.position === 'footer')"
+                    :key="s.name"
+                    >{{ s.name }} <b>{{ s.value }}</b></span
+                  >
+                  <span v-for="m in sampleResult.errors" :key="m" class="text-negative">{{
+                    m
+                  }}</span>
+                  <span v-for="m in sampleResult.warnings" :key="m" class="text-warning">{{
+                    m
+                  }}</span>
                 </div>
               </section>
             </div>
@@ -604,6 +642,20 @@
                 <q-icon :name="symbol(f)" />{{ f.field_name }}
               </button>
             </div>
+            <div v-if="relatedRules.length" class="panel-part">
+              <strong>{{ t('rules.related') }}</strong>
+              <button
+                v-for="item in relatedRules"
+                :key="item.index"
+                class="lib-item"
+                type="button"
+                @click="openRule(item.index)"
+              >
+                <q-icon name="account_tree" />{{ item.rule.name }}<q-space /><q-icon
+                  name="chevron_right"
+                />
+              </button>
+            </div>
           </aside>
         </div>
       </template>
@@ -620,6 +672,7 @@ import cloneDeep from 'lodash/cloneDeep'
 import isEqual from 'lodash/isEqual'
 import {
   useTableApi,
+  type DocumentRule,
   type TableField,
   type TableRelation,
   type RuntimeTableMetadata,
@@ -646,6 +699,8 @@ import {
 import OrderButtons from './OrderButtons.vue'
 import FormDesignLines from './FormDesignLines.vue'
 import FormDesignInput from './FormDesignInput.vue'
+import DocumentRuleStudio from './DocumentRuleStudio.vue'
+import { runDocumentRules, type RuleGroup } from '@/pages/detail/document-rules'
 
 const props = defineProps<{ tableCode: string }>()
 const emit = defineEmits<{
@@ -666,7 +721,27 @@ const draft = ref<Draft>(cloneDeep(initial)),
   saved = ref<Draft>(initial)
 const busy = ref(false),
   failure = ref(''),
-  mode = ref<'config' | 'design' | 'preview'>('design')
+  mode = ref<'config' | 'design' | 'rules' | 'preview'>('design')
+const previousMode = ref<'design' | 'rules'>('design')
+const ruleIndex = ref(0)
+const samples = ref<Record<number, RuleGroup>>({})
+const sampleResult = computed(() =>
+  runDocumentRules(layout.value.rules ?? [], Object.values(samples.value), scene.value),
+)
+function openPreview() {
+  previousMode.value = mode.value === 'rules' ? 'rules' : 'design'
+  samples.value = {}
+  mode.value = 'preview'
+}
+function openRule(index: number) {
+  ruleIndex.value = index
+  mode.value = 'rules'
+}
+function setRules(rules: DocumentRule[]) {
+  change(() => {
+    layout.value.rules = rules
+  })
+}
 const preview = computed(() => mode.value === 'preview')
 const scene = ref<FieldScene>('update'),
   active = ref(0),
@@ -687,6 +762,14 @@ const previewColumns = ref(2)
 const columns = computed(() => (preview.value ? previewColumns.value : layout.value.columns))
 const tabs = computed(() => documentRelations(table.value?.table_relations, layout.value))
 const activeRel = computed(() => tabs.value.find((r) => r.id === active.value))
+const relatedRules = computed(() =>
+  (layout.value.rules ?? []).flatMap((rule, index) => {
+    const matches = selectedTab.value
+      ? [rule.relation_id, rule.left_id, rule.right_id].includes(active.value)
+      : fieldId.value && fieldId.value === rule.source_id
+    return matches ? [{ rule, index }] : []
+  }),
+)
 const configFields = computed(() =>
   source.value
     ? (children.value[source.value]?.table_fields ?? [])
@@ -1038,6 +1121,18 @@ async function save() {
 }
 </script>
 <style scoped lang="scss">
+.trial-summary:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: 12px;
+  gap: 12px;
+  b {
+    color: var(--q-primary);
+    font-size: 16px;
+    margin-left: 6px;
+  }
+}
 .studio {
   display: flex;
   flex-direction: column;

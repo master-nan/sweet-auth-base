@@ -16,6 +16,7 @@ export interface DocumentChanges {
 }
 
 export interface GeneralizationCreateReq {
+  confirm_warnings?: boolean
   details?: DocumentChanges[]
   table_code: string
   data: Record<string, any>
@@ -23,6 +24,7 @@ export interface GeneralizationCreateReq {
 }
 
 export interface GeneralizationUpdateReq {
+  confirm_warnings?: boolean
   details?: DocumentChanges[]
   id: number
   table_code: string

@@ -3,7 +3,7 @@ import { createPinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SysTableRelationType, SysTableFieldType, SysTableFieldInputType } from '@/types/enum'
-import type { FormLayout, TableRelation } from '@/api/services/sys-table'
+import type { FormLayout, TableRelation, TableField } from '@/api/services/sys-table'
 import DocumentDetails from './DocumentDetails.vue'
 
 const mocks = vi.hoisted(() => ({ rows: vi.fn(), schema: vi.fn() }))
@@ -103,6 +103,44 @@ beforeEach(() => {
   )
 })
 describe('通用单据明细', () => {
+  it('跨页签试算，超额拦截，命中锁定条件后禁止增删改，详情展示同一份摘要', async () => {
+    const layout: FormLayout = {
+      columns: 2,
+      tabs: [],
+      sections: [],
+      rules: [
+        { name: '毛利', enabled: true, kind: 'calculate', left_id: 1, right_id: 2, operation: 'subtract', metric: 'amount', scenes: ['update', 'detail'], position: 'header' },
+        { name: '限额', enabled: true, kind: 'validate', left_id: 2, right_id: 1, operation: 'block', metric: 'amount', message: '费用过高' },
+        { name: '锁定', enabled: true, kind: 'lock', source_id: 42, relation_id: 2, match: '已结算' },
+      ],
+    }
+    const wrapper = render(false, 7, layout)
+    await wrapper.setProps({
+      masterFields: [{ ...field, id: 42, field_code: 'status' } as TableField],
+      masterData: { status: '新建' },
+    })
+    await flushPromises()
+    expect(wrapper.get('.rule-summary b').text()).toBe('1.90')
+    wrapper.findComponent(Tabs).vm.$emit('update:modelValue', 2)
+    await flushPromises()
+    const fees = wrapper.get('[data-relation-id="2"]')
+    await fees.get('input').setValue('2.11')
+    expect(wrapper.get('.rule-summary b').text()).toBe('-0.01')
+    expect(() => wrapper.vm.changes()).toThrow('费用过高')
+    await fees.get('input').setValue('1.10')
+    expect(wrapper.vm.changes()).toHaveLength(1)
+    await wrapper.setProps({ masterData: { status: '已结算' } })
+    expect(fees.find('input').exists()).toBe(false)
+    expect(fees.find('button').exists()).toBe(false)
+    expect(wrapper.find('.document-heading button').exists()).toBe(false)
+    expect(() => wrapper.vm.changes()).toThrow('锁定')
+    wrapper.unmount()
+    const detail = render(true, 7, layout)
+    await flushPromises()
+    expect(detail.get('.rule-summary b').text()).toBe('1.90')
+    expect(detail.find('input').exists()).toBe(false)
+    detail.unmount()
+  })
   it('详情只按布局调整页签和明细列的顺序，不放开隐藏列', async () => {
     mocks.schema.mockResolvedValue({ success: true, data: { table_fields: [
       field,

@@ -267,6 +267,7 @@ func (table TableMetadata) QueryFields() []QueryFieldMetadata {
 // 生产调用方仅限Generalization和当前Report模块；新的运行时消费者不得依赖该持久化模型投影。
 func (table TableMetadata) QueryModel() model.SysTable {
 	result := model.SysTable{
+		FormLayout:       table.FormLayout,
 		Basic:            model.Basic{Id: table.ID, State: true},
 		TableCode:        table.Code,
 		TableName:        table.Name,
