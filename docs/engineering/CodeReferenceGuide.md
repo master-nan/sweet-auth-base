@@ -8947,6 +8947,16 @@
 
 ### [`frontend/src/pages/develop/database/Index.vue`](../../frontend/src/pages/develop/database/Index.vue)
 
+**业务应用设计**：[操作图解](../user-guide/LowCodeManual.md#24-业务应用设计图解)。数据管理页解析按钮权限、可见菜单与表的绑定，设计中心不单独维护路由或菜单。
+
+| 入口 | 职责和修改边界 |
+| --- | --- |
+| [BusinessDesignCenter.vue](../../frontend/src/pages/develop/database/BusinessDesignCenter.vue) | 按目录搜索表，发送字段、关联、设计和发布请求。字段与关联使用数据管理原有对话框，详情进入表单设计的详情场景。 |
+| [FormDesigner.vue](../../frontend/src/pages/develop/database/FormDesigner.vue)、[form-design.ts](../../frontend/src/pages/develop/database/form-design.ts) | 持有统一的草稿、撤销记录和保存请求。重读时按最新字段及关系整理布局，不能从布局推导可见权限。 |
+| [ListDesigner.vue](../../frontend/src/pages/develop/database/ListDesigner.vue) | 操作列顺序、默认可见性、标题和样式。只生成样例数据，变更由父组件统一提交。 |
+| [list-view.ts](../../frontend/src/pages/develop/generalization/list-view.ts)、[ListTotals.vue](../../frontend/src/pages/develop/generalization/ListTotals.vue) | 设计和运行共用列定义、默认可见列和本页合计；运行页额外注入字典及关联格式化。默认 CSV 导出仅选取当前可见业务列。 |
+| [form_layout.go](../../backend/service/form_layout.go) | `validateListView` 按当前表的运行时字段校验列、宽度、对齐和汇总类型。沿用 `layout_edit` 在事务内写入 `sys_table.form_layout`，旧请求省略列表时保留原设置。 |
+
 - **文件职责：** 数据库的主页面，组织查询、列表、业务操作和页面状态。
 - **何时使用：** 修改用户实际操作流程时使用，优先复用现有 Table、Detail、Form 和权限组件。
 - **后续扩展：** 先沿用同目录页面和 Quasar 组件写法，并同步权限、加载、空状态、错误和暗色模式。

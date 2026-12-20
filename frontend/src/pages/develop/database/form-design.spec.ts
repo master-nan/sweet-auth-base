@@ -59,6 +59,35 @@ function fixture() {
 }
 
 describe('分区单据布局', () => {
+  it('恢复旧草稿时保留已保存的列表设计，不把仅列表可见字段加入表单', () => {
+    const { table, children } = fixture()
+    const old = reconcileLayout(table, children, '基本信息')
+    const view = {
+      columns: [
+        {
+          code: 'list_only',
+          label: '别名',
+          align: 'left' as const,
+          width: 120,
+          hidden: false,
+          bold: true,
+          summary: 'count' as const,
+        },
+      ],
+      pin_first: true,
+      dense: true,
+    }
+    const { layout } = reconcileLayout(
+      { ...table, form_layout: { ...old.layout, list_view: view } },
+      children,
+      '基本信息',
+      old,
+    )
+    expect(layout.list_view).toEqual(view)
+    expect(layout.sections.flatMap((s) => s.field_ids)).not.toContain(4)
+    expect(layout.tabs).toEqual(old.layout.tabs)
+  })
+
   it('保存顺序引用，场景和权限仍取自原字段、关系', () => {
     const { table, children } = fixture()
     const { layout } = reconcileLayout(table, children, '基本信息')

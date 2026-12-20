@@ -64,6 +64,9 @@
           </template>
 
           <template #right-actions>
+            <q-btn v-if="manageButton" outline color="primary" icon="apps"
+              :label="t('listStudio.center')" :loading="catalogBusy"
+              :disable="isButtonDisabled(manageButton)" @click="openCenter" />
             <q-btn
               v-for="btn in top_buttons"
               :key="btn.id"
@@ -141,7 +144,7 @@
 
           <div class="structure-actions">
             <q-btn outline color="primary" icon="dashboard_customize" :label="t('studio.design')"
-              :disable="loading" @click="showDesigner = true" />
+              :disable="loading" @click="startDesign('design')" />
             <template v-if="activeMetaTab === 'fields'">
               <q-btn
                 outline
@@ -629,9 +632,21 @@
       </q-card>
     </q-dialog>
 
+    <business-design-center
+      v-if="showCenter && manageButton"
+      :tables="centerTables"
+      :busy="catalogBusy || isButtonDisabled(manageButton)"
+      :can-publish="!!publishButton && !isButtonDisabled(publishButton)"
+      @close="showCenter = false"
+      @structure="openStructure"
+      @design="openDesign"
+      @publish="publishButton && handleButtonClick(publishButton, $event)"
+    />
     <form-designer
       v-if="showDesigner && currentTable"
       ref="designer"
+      :initial-mode="designStart"
+      :initial-detail="designDetail"
       :table-code="currentTable.table_code"
       @close="showDesigner = false"
       @saved="fetchFieldsByTableId(currentTable.id)"
@@ -906,6 +921,8 @@ import type { DetailSectionNavigationItem } from '@/components/Detail/types'
 import DynamicFormDialog from '@/components/FormDialog/DynamicFormDialog.vue'
 import FieldSceneSettings from './FieldSceneSettings.vue'
 import FormDesigner from './FormDesigner.vue'
+import BusinessDesignCenter from './BusinessDesignCenter.vue'
+import type { DesignerMode } from './form-design'
 import { isDetailFieldVisible } from '@/utils/field-layout'
 import FormDialogShell from '@/components/FormDialog/FormDialogShell.vue'
 import { useLoadingStore } from '@/stores/loading'
@@ -931,6 +948,7 @@ const menuApi = useMenuApi()
 const dictStore = useDictStore()
 type TableMenuBinding = {
   lowCode: boolean
+  directory?: string
   fixedMenuTitle?: string
 }
 type TableRow = Table & {
@@ -989,6 +1007,13 @@ const showFormDialog = ref(false)
 const currentEditData = ref<Table | null>(null)
 const showFieldDialog = ref(false)
 const showDesigner = ref(false)
+const designStart = ref<DesignerMode>('design')
+const designDetail = ref(false)
+const showCenter = ref(false)
+const catalogBusy = ref(false)
+const catalog = ref<Table[]>([])
+const manageButton = computed(() => line_buttons.value.find(b => b.event_action === 'field_manager'))
+const publishButton = computed(() => line_buttons.value.find(b => b.event_action === 'publish'))
 const designer = ref<InstanceType<typeof FormDesigner>>()
 const designFieldTable = ref('')
 const currentTable = ref<Table | null>(null)
@@ -1129,20 +1154,23 @@ const hasAppliedAdvancedFilters = computed(() => hasEffectiveQueryRules(appliedA
 // 计算活跃的筛选条件数量
 const activeFilterCount = computed(() => countEffectiveQueryRules(appliedAdvancedQuery.value))
 
-const collectTableMenuBindings = (menus: Menu[], target: Record<string, TableMenuBinding> = {}) => {
+const collectTableMenuBindings = (
+  menus: Menu[], target: Record<string, TableMenuBinding> = {}, ancestors: string[] = [],
+) => {
   menus.forEach((menu) => {
     const tableCode = menu.table_code?.trim()
     if (tableCode) {
       const binding = target[tableCode] ?? { lowCode: false }
       if (menu.page_type === 'low_code') {
         binding.lowCode = true
+        binding.directory ??= ancestors.join(' / ')
       } else if (menu.page_type === 'fixed') {
         binding.fixedMenuTitle = menu.title || menu.name
       }
       target[tableCode] = binding
     }
     if (menu.children?.length) {
-      collectTableMenuBindings(menu.children, target)
+      collectTableMenuBindings(menu.children, target, [...ancestors, getPublishMenuTitle(menu)])
     }
   })
   return target
@@ -2066,8 +2094,15 @@ const fetchAllTables = async () => {
     quick_query: { keyword: '' },
     include_deleted: false,
   }
-  const res = await tableApi.queryTable(tableQuery)
-  const list = Array.isArray(res.data) ? res.data : []
+  const list: Table[] = []
+  while (true) {
+    const res = await tableApi.queryTable(tableQuery)
+    if (!res.success || !Array.isArray(res.data) || !res.data.length) break
+    list.push(...res.data)
+    if (list.length >= (res.total || 0)) break
+    tableQuery.page++
+  }
+  catalog.value = list
   tableOptions.value = list.map((item) => ({
     label: `${item.table_name} (${item.table_code})`,
     value: item.id,
@@ -2092,9 +2127,47 @@ const fetchFieldsByTableId = async (tableId: number) => {
   }
 }
 
-const openFieldManager = async (row: Table) => {
+const centerTables = computed(() => withPublishStatus(catalog.value)
+  .filter(row => row.is_low_code_publishable)
+  .map(row => ({ ...row, directory: tableMenuBindings.value[row.table_code]?.directory ?? '' })))
+
+async function openCenter() {
+  if (catalogBusy.value) return
+  catalogBusy.value = true
+  try {
+    await Promise.all([fetchAllTables(), refreshTableMenuBindings()])
+    showCenter.value = true
+  } finally {
+    catalogBusy.value = false
+  }
+}
+
+function startDesign(mode: DesignerMode, detail = false) {
+  designStart.value = mode
+  designDetail.value = detail
+  showDesigner.value = true
+}
+
+async function openDesign(row: Table, mode: DesignerMode, detail = false) {
+  if (!manageButton.value || isButtonDisabled(manageButton.value) || catalogBusy.value) return
+  catalogBusy.value = true
   currentTable.value = row
-  activeMetaTab.value = 'fields'
+  try {
+    await Promise.all([fetchSubTableMeta(), fetchFieldsByTableId(row.id), fetchRelationsByTableId(row.id)])
+    if (showCenter.value) startDesign(mode, detail)
+  } finally {
+    catalogBusy.value = false
+  }
+}
+
+async function openStructure(row: Table, tab: StructureTab) {
+  if (!manageButton.value || isButtonDisabled(manageButton.value)) return
+  await openFieldManager(row, tab)
+}
+
+const openFieldManager = async (row: Table, tab: StructureTab = 'fields') => {
+  currentTable.value = row
+  activeMetaTab.value = tab
   structureKeyword.value = ''
   selectedFieldId.value = null
   selectedIndexId.value = null

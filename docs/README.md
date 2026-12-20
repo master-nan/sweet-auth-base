@@ -7,6 +7,7 @@
 - [系统使用手册](user-guide/PlatformUserGuide.md)：登录、列表、查询、查询方案、业务操作和常见问题。
 - [平台管理员使用手册](user-guide/PlatformAdministrationGuide.md)：权限、Metadata、Organization、Integration和平台配置。
 - [低代码配置手册](user-guide/LowCodeManual.md)：低代码表、按钮、发布和配置示例。
+- [业务应用设计图解](user-guide/LowCodeManual.md#24-业务应用设计图解)：以 TMS 运单演示列表、表单、详情、主子表和业务规则如何配合。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

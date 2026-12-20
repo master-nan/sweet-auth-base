@@ -1,6 +1,5 @@
 import { instance } from '@/boot/axios'
 import { localLoadingRequestConfig } from '@/api/request-config'
-// import qs from 'qs'
 import type { Basic, Query, ResponseData } from '@/types/global'
 import type {
   ExpressionType,
@@ -157,7 +156,24 @@ export interface DocumentRule {
   message?: string
 }
 
+export interface ListColumn {
+  code: string
+  width: number
+  label: string
+  align: '' | 'left' | 'center' | 'right'
+  hidden: boolean
+  bold: boolean
+  summary: '' | 'count' | 'sum'
+}
+
+export interface ListView {
+  columns: ListColumn[]
+  pin_first: boolean
+  dense: boolean
+}
+
 export interface FormLayout {
+  list_view?: ListView
   rules?: DocumentRule[]
   columns: 1 | 2 | 3
   sections: { title: string; field_ids: number[] }[]

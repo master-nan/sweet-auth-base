@@ -14,6 +14,7 @@
             :label="t('studio.config')"
             @click="source = selectedTab ? active : 0"
           />
+          <q-tab name="list" icon="view_list" :label="t('listStudio.title')" />
           <q-tab name="design" icon="view_quilt" :label="t('studio.design')" />
           <q-tab name="rules" icon="account_tree" :label="t('rules.title')" />
         </q-tabs>
@@ -76,7 +77,7 @@
               unelevated
               color="primary"
               icon="save"
-              :label="t(mode === 'rules' ? 'rules.save' : 'studio.apply')"
+              :label="t('rules.save')"
               @click="save"
             />
           </template>
@@ -91,8 +92,16 @@
           ><q-btn flat icon="refresh" :label="t('studio.reload')" @click="refresh()" /></template
       ></q-banner>
       <template v-else-if="table">
+        <list-designer
+          v-if="mode === 'list' || (preview && previousMode === 'list')"
+          :fields="table.table_fields"
+          :view="layout.list_view"
+          :preview="preview"
+          @change="updateList"
+          @field="emit('field', $event, tableCode)"
+        />
         <document-rule-studio
-          v-if="mode === 'rules'"
+          v-else-if="mode === 'rules'"
           :table="table"
           :tabs="tabs"
           :layout="layout"
@@ -695,14 +704,17 @@ import {
   moveItem,
   type Draft,
   type ChildSchemas,
+  type DesignerMode,
 } from './form-design'
+import type { ListView } from '@/api/services/sys-table'
+import ListDesigner from './ListDesigner.vue'
 import OrderButtons from './OrderButtons.vue'
 import FormDesignLines from './FormDesignLines.vue'
 import FormDesignInput from './FormDesignInput.vue'
 import DocumentRuleStudio from './DocumentRuleStudio.vue'
 import { runDocumentRules, type RuleGroup } from '@/pages/detail/document-rules'
 
-const props = defineProps<{ tableCode: string }>()
+const props = defineProps<{ tableCode: string; initialMode?: DesignerMode; initialDetail?: boolean }>()
 const emit = defineEmits<{
   close: []
   saved: []
@@ -721,17 +733,22 @@ const draft = ref<Draft>(cloneDeep(initial)),
   saved = ref<Draft>(initial)
 const busy = ref(false),
   failure = ref(''),
-  mode = ref<'config' | 'design' | 'rules' | 'preview'>('design')
-const previousMode = ref<'design' | 'rules'>('design')
+  mode = ref<DesignerMode | 'preview'>(props.initialMode ?? 'design')
+const previousMode = ref<DesignerMode>('design')
 const ruleIndex = ref(0)
 const samples = ref<Record<number, RuleGroup>>({})
 const sampleResult = computed(() =>
   runDocumentRules(layout.value.rules ?? [], Object.values(samples.value), scene.value),
 )
 function openPreview() {
-  previousMode.value = mode.value === 'rules' ? 'rules' : 'design'
+  previousMode.value = mode.value === 'preview' ? 'design' : mode.value
   samples.value = {}
   mode.value = 'preview'
+}
+function updateList(view: ListView) {
+  change(() => {
+    layout.value.list_view = view
+  })
 }
 function openRule(index: number) {
   ruleIndex.value = index
@@ -1059,6 +1076,7 @@ async function refresh(changedField?: number) {
           (s) =>
             s === 'update' && res.data.table_fields.some((f) => fieldAccess(f, s) !== 'hidden'),
         ) ?? (res.data.table_fields.some((f) => f.is_insert_show) ? 'insert' : 'detail')
+      if (props.initialDetail) scene.value = 'detail'
       fieldId.value = visible.value[0]?.id ?? 0
     }
     normalize()
@@ -1093,7 +1111,6 @@ function loadDraft() {
       draft.value = next
     })
     normalize()
-    mode.value = 'design'
   })
 }
 async function save() {
@@ -1513,8 +1530,27 @@ main {
     overflow: visible;
   }
   .studio-bar {
-    max-height: 30%;
+    max-height: 40%;
     overflow: auto;
+  }
+  .studio-bar .q-tabs,
+  .studio-bar .actions {
+    flex: 0 0 100%;
+    min-width: 0;
+    order: 1;
+  }
+  .studio-bar .actions {
+    gap: 4px;
+  }
+  .studio-bar .actions :deep(.q-btn) {
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+  .studio-bar .q-tabs :deep(.q-tab) {
+    padding: 0 6px;
+  }
+  .studio-bar .q-tabs :deep(.q-tab__icon) {
+    display: none;
   }
   .fields {
     grid-template-columns: 1fr;

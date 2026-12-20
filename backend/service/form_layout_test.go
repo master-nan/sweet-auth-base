@@ -3,6 +3,7 @@ package service
 import (
 	"backend/dto/request"
 	"backend/enum"
+	"backend/internal/metadata"
 	"backend/model"
 	"testing"
 )
@@ -14,6 +15,7 @@ func TestFormLayoutRoundTrip(t *testing.T) {
 		for i, key := range fields {
 			table.TableFields = append(table.TableFields, model.SysTableField{Basic: model.Basic{Id: id*10 + i, State: true}, TableId: id, FieldCode: key, FieldName: key, Sequence: uint8(i + 1), FieldType: enum.VarcharFieldType, InputType: enum.InputType, IsInsertShow: true, IsUpdateShow: true})
 		}
+		table.TableFields[0].IsListShow = true
 		if err := db.Create(&table).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -37,6 +39,11 @@ func TestFormLayoutRoundTrip(t *testing.T) {
 	save := func() error {
 		return svc.UpdateTable(ctx, request.TableUpdateReq{Id: master.Id, TableName: "ignored", LayoutEdit: &edit})
 	}
+	edit.Layout.ListView = &model.ListView{PinFirst: true, Columns: []model.ListColumn{{Code: "waybill_no", Width: 170, Align: "center", Summary: "count"}}}
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	edit.Layout.ListView = nil
 	if err := save(); err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +55,9 @@ func TestFormLayoutRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt, err := svc.metadataRuntime.GetTableResponse(ctx, master.TableCode)
+	if err != nil || rt.FormLayout == nil || rt.FormLayout.ListView == nil || !rt.FormLayout.ListView.PinFirst || rt.FormLayout.ListView.Columns[0].Width != 170 {
+		t.Fatalf("lost list design after layout-only edit: %+v, %v", rt.FormLayout, err)
+	}
 	if err != nil || rt.FormLayout == nil || rt.FormLayout.Columns != 3 || rt.FormLayout.Sections[1].FieldIDs[0] != 102 || rt.FormLayout.Tabs[0].FieldIDs[0] != 112 || rt.TableRelations[0].QuantityField != "pieces" {
 		t.Fatalf("lost runtime layout: %+v, %v", rt, err)
 	}
@@ -66,5 +76,27 @@ func TestFormLayoutRoundTrip(t *testing.T) {
 	edit.Layout.Sections[1].FieldIDs = []int{100}
 	if save() == nil {
 		t.Fatal("duplicate field across sections")
+	}
+}
+
+func TestListViewValidation(t *testing.T) {
+	table := metadata.TableMetadata{ID: 1, Fields: []metadata.FieldMetadata{
+		{TableID: 1, Code: "income", ListVisible: true, StorageType: enum.DecimalFieldType},
+		{TableID: 1, Code: "name", ListVisible: true, StorageType: enum.VarcharFieldType},
+		{TableID: 1, Code: "not_listed"},
+		{TableID: 2, Code: "other", ListVisible: true},
+	}}
+	if err := validateListView(&model.ListView{Columns: []model.ListColumn{{Code: "income", Summary: "sum", Width: 640}, {Code: "name", Hidden: true}}}, table); err != nil {
+		t.Fatal(err)
+	}
+	for _, cols := range [][]model.ListColumn{
+		{{Code: "income"}, {Code: "income"}},
+		{{Code: "name", Summary: "sum"}}, {{Code: "not_listed"}}, {{Code: "other"}},
+		{{Code: "income", Hidden: true}, {Code: "name", Hidden: true}},
+		{{Code: "income", Width: 641}}, {{Code: "income", Width: -1}}, {{Code: "income", Align: "invalid"}}, {{Code: "income", Summary: "sql"}},
+	} {
+		if validateListView(&model.ListView{Columns: cols}, table) == nil {
+			t.Fatalf("accepted invalid list settings: %+v", cols)
+		}
 	}
 }

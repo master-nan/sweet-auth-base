@@ -148,12 +148,30 @@ type SysRoleMenuButton struct {
 	ButtonId int `gorm:"primaryKey;autoIncrement:false" json:"button_id"`
 }
 
-// FormLayout 只引用元数据 ID；可见性、只读、占宽和合计仍由字段与关系定义。
+// FormLayout 的列表视图只对字段配置允许的列做展示设置。
 type FormLayout struct {
+	ListView *ListView      `json:"list_view,omitempty"`
 	Columns  int            `json:"columns"`
 	Sections []FormSection  `json:"sections"`
 	Tabs     []FormTab      `json:"tabs"`
 	Rules    []DocumentRule `json:"rules,omitempty"`
+}
+
+// ListView uses field codes scoped to this table, never display labels or SQL.
+type ListView struct {
+	Columns  []ListColumn `json:"columns"`
+	PinFirst bool         `json:"pin_first"`
+	Dense    bool         `json:"dense"`
+}
+
+type ListColumn struct {
+	Code    string `json:"code"`
+	Hidden  bool   `json:"hidden"`
+	Width   int    `json:"width"`
+	Align   string `json:"align"`
+	Summary string `json:"summary"`
+	Label   string `json:"label"`
+	Bold    bool   `json:"bold"`
 }
 
 // DocumentRule 引用主表字段、单据关系和明细列，不接收 SQL 或脚本。

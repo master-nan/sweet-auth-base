@@ -85,6 +85,7 @@ type TableColumn = NonNullable<QTableProps['columns']>[number]
 const props = withDefaults(
   defineProps<{
     modelValue: string[]
+    defaults?: string[]
     columns?: readonly TableColumn[] | undefined
     disabled?: boolean
   }>(),
@@ -150,7 +151,7 @@ const selectAll = () =>
 
 const restoreDefault = () => {
   const available = new Set(columnOptions.value.map((column) => column.value))
-  const defaults = defaultVisibleColumns.value.filter((name) => available.has(name))
+  const defaults = (props.defaults ?? defaultVisibleColumns.value).filter((name) => available.has(name))
   emit('update:modelValue', defaults.length ? defaults : [...available])
 }
 

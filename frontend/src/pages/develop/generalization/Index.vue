@@ -27,6 +27,7 @@
         <table-column-selector
           v-if="masterDetailMode !== MasterDetailDisplayMode.SUMMARY"
           v-model="visibleColumns"
+          :defaults="defaultColumns(masterView, !!lineButtons.length)"
           :columns="columns"
         />
         <q-btn round flat icon="refresh" color="primary" :disable="loading" @click="fetchData">
@@ -86,6 +87,7 @@
           bordered
           separator="cell"
           :rows="rows"
+          :dense="masterView.dense"
           :columns="columns"
           :visible-columns="visibleColumns"
           row-key="id"
@@ -94,6 +96,9 @@
           hide-bottom
           @row-click="(_, row) => selectMasterRow(row)"
         >
+          <template #bottom-row>
+            <list-totals :view="masterView" :visible="visibleColumns" :columns="columns" :rows="rows" />
+          </template>
           <template
             v-for="field in fileListFields"
             :key="`master-file-${field.field_code}`"
@@ -300,6 +305,7 @@
           bordered
           separator="cell"
           :rows="detailRows"
+          :dense="detailView.dense"
           :columns="detailColumns"
           :visible-columns="detailVisibleColumns"
           row-key="id"
@@ -307,6 +313,9 @@
           :pagination="{ rowsPerPage: 0 }"
           hide-bottom
         >
+          <template #bottom-row>
+            <list-totals :view="detailView" :visible="detailVisibleColumns" :columns="detailColumns" :rows="detailRows" />
+          </template>
           <template
             v-for="field in detailFileListFields"
             :key="`detail-file-${field.field_code}`"
@@ -400,7 +409,7 @@
       color="primary"
       selection="multiple"
       v-model:selected="selected"
-      :dense="$q.screen.lt.md"
+      :dense="masterView.dense || $q.screen.lt.md"
       separator="cell"
       flat
       bordered
@@ -411,6 +420,9 @@
       v-model:pagination="pagination"
       :loading="loading"
     >
+      <template #bottom-row>
+        <list-totals :view="masterView" :visible="visibleColumns" :columns="columns" :rows="rows" selection />
+      </template>
       <template
         v-for="field in fileListFields"
         :key="`file-${field.field_code}`"
@@ -471,7 +483,7 @@
           </template>
 
           <template #column-selector>
-            <table-column-selector v-model="visibleColumns" :columns="columns" />
+            <table-column-selector v-model="visibleColumns" :columns="columns" :defaults="defaultColumns(masterView, !!lineButtons.length)" />
           </template>
 
           <template #right-actions>
@@ -593,6 +605,8 @@ import BaseContent from '@/components/BaseContent/BaseContent.vue'
 import MasterDetailPage from '@/components/MasterDetail/MasterDetailPage.vue'
 import StandardTableToolbar from '@/components/Table/StandardTableToolbar.vue'
 import TableColumnSelector from '@/components/Table/TableColumnSelector.vue'
+import { defaultColumns, listColumns, pageCsv, reconcileList } from './list-view'
+import ListTotals from './ListTotals.vue'
 import TablePagination from '@/components/Table/TablePagination.vue'
 import AdvancedQuery from '@/components/Query/AdvancedQuery.vue'
 import DynamicFormDialog from '@/components/FormDialog/DynamicFormDialog.vue'
@@ -603,7 +617,7 @@ import {
 } from '@/components/MasterDetail/types'
 
 import { computed, ref, watch, onMounted } from 'vue'
-import { type QTableProps, useQuasar } from 'quasar'
+import { useQuasar } from 'quasar'
 import cloneDeep from 'lodash/cloneDeep'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -613,6 +627,7 @@ import type { Query } from '@/types/global'
 import {
   useTableApi,
   type RuntimeTableMetadata,
+  type ListView,
   type Table,
   type TableField,
   type TableRelation,
@@ -687,7 +702,6 @@ const paramsFields = ref<TableField[]>([])
 const loadError = ref(false)
 const loadErrorMessage = ref('')
 
-const columns = ref<QTableProps['columns']>([])
 const table_fields_advanced = ref<TableField[]>([])
 const visibleColumns = ref<string[]>([])
 const tableFields = ref<TableField[]>([])
@@ -725,7 +739,6 @@ const query = ref<Query>({
 
 const detailRows = ref<Array<Record<string, any>>>([])
 const detailTotal = ref(0)
-const detailColumns = ref<QTableProps['columns']>([])
 const detailVisibleColumns = ref<string[]>([])
 const detailTableFields = ref<TableField[]>([])
 const detailTable = ref<Table | null>(null)
@@ -825,12 +838,30 @@ const activeMasterRelation = computed<TableRelation | null>(() => {
   return relation || null
 })
 
-const masterListFields = computed(() =>
-  tableFields.value
-    .filter((field) => field.is_list_show)
-    .slice()
-    .sort((a, b) => (a.sequence || 0) - (b.sequence || 0)),
+const masterView = computed(() =>
+  reconcileList(tableFields.value, currentTable.value?.form_layout?.list_view),
 )
+const detailView = computed(() =>
+  reconcileList(detailTableFields.value, detailTable.value?.form_layout?.list_view),
+)
+const columns = computed(() =>
+  buildTableColumns(
+    tableFields.value, masterView.value, visibleColumns.value, relationLookups.value,
+    !!lineButtons.value.length,
+  ),
+)
+const detailColumns = computed(() =>
+  buildTableColumns(
+    detailTableFields.value, detailView.value, detailVisibleColumns.value, detailRelationLookups.value,
+    true,
+  ),
+)
+const masterListFields = computed(() => {
+  const fields = new Map(tableFields.value.map(f => [f.field_code, f]))
+  return masterView.value.columns
+    .filter(c => visibleColumns.value.includes(c.code))
+    .map(c => fields.get(c.code)!)
+})
 
 const isFileField = (field: TableField) => field.input_type === SysTableFieldInputType.FILE_PICKER
 
@@ -840,7 +871,8 @@ const detailFileListFields = computed(() =>
   detailTableFields.value.filter((field) => field.is_list_show && isFileField(field)),
 )
 
-const visibleMasterFieldCount = computed(() => masterListFields.value.length)
+// A temporary column choice must not switch the page to a different master layout.
+const visibleMasterFieldCount = computed(() => defaultColumns(masterView.value).length)
 
 const masterDetailMode = computed(() =>
   resolveMasterDetailDisplayMode(
@@ -930,41 +962,29 @@ const handleAdvancedSearch = () => {
   showAdvancedQuery.value = false
 }
 
-const buildTableColumns = (
+function buildTableColumns(
   fields: TableField[],
+  view: ListView,
+  visible: string[],
   lookups: Record<string, LookupMap>,
-  includeActions = true,
-) => {
-  const nextColumns: QTableProps['columns'] = []
-  fields.forEach((field) => {
-    if (!field.is_list_show) return
-    const column: NonNullable<QTableProps['columns']>[number] = {
-      name: field.field_code,
-      label: field.field_name,
-      field: field.field_code,
-      sortable: field.is_sort,
-    }
-    const fmt = buildColumnFormat(field, {
+  includeActions: boolean,
+) {
+  const result = listColumns(fields, view, visible, field =>
+    buildColumnFormat(field, {
       getDictLabel: dictStore.getDictLabel,
       relationLookups: lookups,
-    })
-    if (fmt) {
-      column.format = fmt
-    }
-    nextColumns?.push(column)
-  })
+    }),
+  )
   if (includeActions) {
-    nextColumns?.push({
+    result.push({
       name: 'actions',
-      align: 'center',
-      get label() {
-        return t('ui.actions')
-      },
+      label: t('ui.actions'),
       field: 'actions',
+      align: 'center',
       sortable: false,
     })
   }
-  return nextColumns
+  return result
 }
 
 const formatFieldValue = (
@@ -1066,7 +1086,6 @@ const fetchDetailTableMeta = async () => {
   if (!relation) {
     detailTable.value = null
     detailTableFields.value = []
-    detailColumns.value = []
     detailVisibleColumns.value = []
     detailRelationLookups.value = {}
     detailRows.value = []
@@ -1080,7 +1099,6 @@ const fetchDetailTableMeta = async () => {
   if (!res.data?.table_fields) {
     detailTable.value = null
     detailTableFields.value = []
-    detailColumns.value = []
     detailVisibleColumns.value = []
     return
   }
@@ -1096,8 +1114,7 @@ const fetchDetailTableMeta = async () => {
     buildRelationLookups(res.data.table_fields),
   ])
   detailRelationLookups.value = initialRelationLookups
-  detailColumns.value = buildTableColumns(res.data.table_fields, detailRelationLookups.value, true)
-  detailVisibleColumns.value = detailColumns.value?.map((column) => column.name) || []
+  detailVisibleColumns.value = defaultColumns(detailView.value, true)
 }
 
 const fetchDetailData = async () => {
@@ -1426,7 +1443,6 @@ const resetPageState = () => {
   total.value = 0
   selected.value = []
   selectedMasterRow.value = null
-  columns.value = []
   visibleColumns.value = []
   table_fields_advanced.value = []
   tableFields.value = []
@@ -1445,7 +1461,6 @@ const resetPageState = () => {
 
   detailRows.value = []
   detailTotal.value = 0
-  detailColumns.value = []
   detailVisibleColumns.value = []
   detailTableFields.value = []
   detailTable.value = null
@@ -1628,12 +1643,9 @@ const executeMenuButtonAction = async (
     },
     onExport: async () => {
       if (!button.api_path) {
-        // 默认导出：构造 CSV
-        const csvRows = [columns.value?.map((c) => c.label).join(',')]
-        for (const r of rows.value) {
-          csvRows.push(columns.value?.map((c) => String(r[c.name] ?? '')).join(',') || '')
-        }
-        const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' })
+        const blob = new Blob([pageCsv(columns.value, visibleColumns.value, rows.value)], {
+          type: 'text/csv;charset=utf-8;',
+        })
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
@@ -1834,14 +1846,13 @@ const fetchTableMeta = async (tableCode: string) => {
       buildRelationLookups(res.data.table_fields),
     ])
     relationLookups.value = initialRelationLookups
-    columns.value = buildTableColumns(res.data.table_fields, relationLookups.value, true)
     table_fields_advanced.value = []
     res.data.table_fields.forEach((field) => {
       if (field.is_advanced_search) {
         table_fields_advanced.value.push(field)
       }
     })
-    visibleColumns.value = columns.value!.map((column) => column.name)
+    visibleColumns.value = defaultColumns(masterView.value, !!lineButtons.value.length)
     await fetchDetailTableMeta()
     await fetchData()
   }

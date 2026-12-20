@@ -5,6 +5,7 @@ import (
 	"backend/enum"
 	myerrors "backend/internal/errors"
 	"backend/internal/metadata"
+	"backend/model"
 	"context"
 	"encoding/json"
 	"strings"
@@ -19,8 +20,13 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 	if err != nil {
 		return err
 	}
-	if edit.Layout.Rules == nil && table.FormLayout != nil {
-		edit.Layout.Rules = table.FormLayout.Rules
+	if table.FormLayout != nil {
+		if edit.Layout.Rules == nil {
+			edit.Layout.Rules = table.FormLayout.Rules
+		}
+		if edit.Layout.ListView == nil {
+			edit.Layout.ListView = table.FormLayout.ListView
+		}
 	}
 	if err := validateFormLayout(edit, metadata.ProjectTable(table), func(childID int) (metadata.TableMetadata, error) {
 		child, err := s.sysTableRepo.GetTableById(ctx, childID)
@@ -59,6 +65,9 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 
 func validateFormLayout(edit *request.FormLayoutEdit, table metadata.TableMetadata, child func(int) (metadata.TableMetadata, error)) error {
 	layout := &edit.Layout
+	if err := validateListView(layout.ListView, table); err != nil {
+		return err
+	}
 	if layout.Columns < 1 || layout.Columns > 3 || len(layout.Sections) == 0 || len(layout.Sections) > 64 {
 		return myerrors.NewValidationError("表单列数应为 1 至 3，分区数应为 1 至 64")
 	}
@@ -123,4 +132,53 @@ func validateFormLayout(edit *request.FormLayoutEdit, table metadata.TableMetada
 		}
 	}
 	return validateDocumentRules(layout.Rules, table, children)
+}
+
+func validateListView(view *model.ListView, table metadata.TableMetadata) error {
+	if view == nil {
+		return nil
+	}
+	available := make(map[string]metadata.FieldMetadata)
+	for _, f := range table.Fields {
+		if f.TableID == table.ID && f.ListVisible && !f.SystemManaged {
+			available[f.Code] = f
+		}
+	}
+	visible := 0
+	for i := range view.Columns {
+		col := &view.Columns[i]
+		field, ok := available[col.Code]
+		if !ok {
+			return myerrors.NewValidationError("列表列重复或不可用，请刷新字段配置")
+		}
+		delete(available, col.Code)
+		col.Label = strings.TrimSpace(col.Label)
+		if utf8.RuneCountInString(col.Label) > 64 || (col.Width != 0 && (col.Width < 80 || col.Width > 640)) {
+			return myerrors.NewValidationError("列表标题不能超过 64 字，列宽应为自动或 80 至 640 像素")
+		}
+		switch col.Align {
+		case "", "left", "right", "center":
+		default:
+			return myerrors.NewValidationError("列表对齐方式无效")
+		}
+		switch col.Summary {
+		case "", "count":
+		case "sum":
+			switch field.StorageType {
+			case enum.IntFieldType, enum.BigIntFieldType, enum.SmallIntFieldType, enum.DecimalFieldType:
+			default:
+				return myerrors.NewValidationError("只有数值列可以求和")
+			}
+		default:
+			return myerrors.NewValidationError("列表汇总方式无效")
+		}
+		if !col.Hidden {
+			visible++
+		}
+	}
+	// Omitted fields (including newly added ones) follow their field settings.
+	if visible == 0 && len(available) == 0 && len(view.Columns) > 0 {
+		return myerrors.NewValidationError("至少保留一列默认显示")
+	}
+	return nil
 }
