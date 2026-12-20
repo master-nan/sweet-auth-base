@@ -8961,6 +8961,7 @@
 | [design_module.go](../../backend/service/design_module.go)、[design_module_test.go](../../backend/service/design_module_test.go) | 导出查询参数及导入的 `transfer.scope` 均设为 `module` 才能使用 `sweet.design/2`。控制器检查字段、关系、菜单与按钮动作授权。服务端按目标库已有记录建立更新清单，在内存中投影新字段场景及汇总来源，再校验布局和规则。仅写允许的展示列和合计设置，与设计在同一事务提交；成功后刷新主表及变更子表的元数据缓存。 |
 | [module_manifest.go](../../backend/service/module_manifest.go)、[module_install.go](../../backend/service/module_install.go) | `GET /admin/table/id/:id?view=design-package&scope=install` 导出 `sweet.install/1`，包含模块设计和依赖表结构白名单。独立入口 `POST /admin/table?view=module-install` 使用新增表路由并校验额外动作授权，按 `check` / `apply` 预检与重算差异。新增的物理结构与元数据在同一事务中写入，不导入 SQL、脚本或角色映射。 |
 | [ModuleInstall.vue](../../frontend/src/pages/develop/database/ModuleInstall.vue)、[module_install_test.go](../../backend/service/module_install_test.go) | 空目录可直接初始化，预检按表显示缺项，目录变化后清除预检。回归用例覆盖结构、金额精度、引用修复、重复执行、过期请求和失败回滚。见[目标环境初始化](../user-guide/LowCodeManual.md#26-目标环境初始化)。 |
+| [module_readiness.go](../../backend/service/module_readiness.go)、[ModuleReadiness.vue](../../frontend/src/pages/develop/database/ModuleReadiness.vue) | `GET /admin/table/id/:id?view=module-readiness` 复用模块读取权限和当前用户身份。按明细和字段联动查找依赖，逐菜单核对授权，不能替代 Casbin 和数据权限。初始化可选 `dependencies: true`，范围随预检版本绑定。仅补缺失菜单，不授予角色。见[上线检查](../user-guide/LowCodeManual.md#27-上线检查)和[回归用例](../../backend/service/module_readiness_test.go)。 |
 
 - **文件职责：** 数据库的主页面，组织查询、列表、业务操作和页面状态。
 - **何时使用：** 修改用户实际操作流程时使用，优先复用现有 Table、Detail、Form 和权限组件。

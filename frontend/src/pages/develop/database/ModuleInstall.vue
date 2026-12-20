@@ -49,6 +49,15 @@
             @click="run(false)"
           />
         </div>
+        <q-checkbox
+          v-model="dependencies"
+          dense
+          class="q-mt-md"
+          :disable="busy"
+          :label="label('dependencies')"
+          @update:model-value="reset"
+        />
+        <div v-if="dependencies" class="code q-mt-xs">{{ label('dependencyScope') }}</div>
         <q-linear-progress v-if="busy" indeterminate class="q-mt-md" />
         <q-banner v-if="failure" dense class="q-mt-md text-negative" role="alert">
           <template #avatar><q-icon name="error_outline" color="negative" /></template>
@@ -87,7 +96,16 @@
             </div>
           </div>
         </template>
-        <p>{{ label(review?.applied && review.menu ? 'grant' : 'installNotice') }}</p>
+        <p>
+          {{
+            label(
+              review?.applied &&
+                (review.menu || review.detail_menus?.length || review.lookup_menus?.length)
+                ? 'grant'
+                : 'installNotice',
+            )
+          }}
+        </p>
       </section>
       <footer>
         <q-btn flat v-close-popup :disable="busy" :label="t('ui.close')" />
@@ -124,6 +142,7 @@ const parents = ref<Directory[]>([]),
   busy = ref(true),
   failure = ref('')
 const file = shallowRef<File | null>(null)
+const dependencies = ref(false)
 const manifest = shallowRef<ModuleManifest>(),
   review = shallowRef<InstallReview>()
 const title = computed(
@@ -141,6 +160,7 @@ const groups = computed(() =>
     }))
     .filter((row) => row.fresh || row.fields.length),
 )
+const displayPath = (path: string) => path.replace(/^router\.[\w.]+(?= \/ )/, (key) => t(key))
 const summary = computed(() => {
   const result = review.value
   if (!result) return []
@@ -151,12 +171,15 @@ const summary = computed(() => {
   if (result.menu)
     items.push({
       label: label('menus'),
-      lines: [
-        result.menu.replace(/^router\.[\w.]+(?= \/ )/, (key) => t(key)) +
-          ' · ' +
-          label('buttonCount', { n: result.buttons }),
-      ],
+      lines: [displayPath(result.menu) + ' · ' + label('buttonCount', { n: result.buttons })],
     })
+  if (result.detail_menus?.length)
+    items.push({
+      label: label('detailMenus'),
+      lines: [displayPath(result.detail_folder), ...result.detail_menus],
+    })
+  if (result.lookup_menus?.length)
+    items.push({ label: label('lookupMenus'), lines: result.lookup_menus.map(displayPath) })
   return items
 })
 const pending = computed(
@@ -194,7 +217,12 @@ async function run(apply: boolean) {
       if (file.value.size > maxSize) throw new Error(label('limit'))
       manifest.value = parseInstallation(await file.value.text(), label)
     }
-    const result = await api.installModule(manifest.value!, parent.value, revision)
+    const result = await api.installModule(
+      manifest.value!,
+      parent.value,
+      dependencies.value,
+      revision,
+    )
     if (
       !result?.revision ||
       result.table_code !== manifest.value?.design.table_code ||
@@ -266,6 +294,7 @@ section {
   margin: 22px 0 12px;
 }
 .heading span,
+.code,
 p,
 .columns-list {
   color: var(--app-text-muted);

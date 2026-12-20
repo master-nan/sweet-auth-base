@@ -82,7 +82,7 @@
             </template>
             <template #body-cell-design="p">
               <q-td :props="p">
-                <div class="row no-wrap">
+                <div class="row design-actions">
                   <q-btn
                     v-for="entry in entries"
                     :key="entry.key"
@@ -104,6 +104,16 @@
                     :disable="busy"
                     @click="selected = p.row"
                   />
+                  <q-btn
+                    flat
+                    dense
+                    no-caps
+                    icon="fact_check"
+                    color="primary"
+                    :label="t('readiness.title')"
+                    :disable="busy"
+                    @click="checking = p.row"
+                  />
                 </div>
               </q-td>
             </template>
@@ -118,6 +128,7 @@
     :can-import="canImport"
     @close="selected = null"
   />
+  <module-readiness v-if="checking" :table="checking" @close="checking = null" />
   <module-install
     v-if="installing"
     :load-parents="loadParents"
@@ -133,6 +144,8 @@ import type { Table } from '@/api/services/sys-table'
 import type { DesignerMode } from './form-design'
 import DesignTransfer from './DesignTransfer.vue'
 import ModuleInstall from './ModuleInstall.vue'
+import ModuleReadiness from './ModuleReadiness.vue'
+const checking = ref<Table | null>(null)
 const installing = ref(false)
 function onInstalled(code: string) {
   directory.value = ''
@@ -218,6 +231,10 @@ const entries = [
 ]
 </script>
 <style scoped lang="scss">
+.design-actions {
+  min-width: 310px;
+  white-space: normal;
+}
 .catalog {
   display: flex;
   flex-direction: column;

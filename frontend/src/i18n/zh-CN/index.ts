@@ -2,7 +2,26 @@ import ui from './ui'
 
 export default {
   ui,
+  readiness: {
+    title: '上线检查', account: '当前账号 · 菜单与按钮权限', table: '业务对象', menu: '菜单',
+    issues: '{n} 个入口待核对', passed: '{n} 个入口权限齐全', retry: '重新检查',
+    master: '主表', detail: '明细', lookup: '关联', query: '查询', create: '新增', update: '编辑', delete: '删除',
+    view: '查看', ok: '可用', viaUpdate: '可编辑查看', denied: '未授权', disabled: '已停用或隐藏',
+    missing: '未发布', unconfigured: '未配置', unavailable: '表不可用', failed: '未能读取检查结果，请重试。',
+    scope: '仅检查配置和当前账号授权，不验证接口策略或具体数据范围。',
+    buttons: '在菜单管理中核对按钮和接口，在角色管理中按业务需要授权。无需开放所有操作。',
+    fix: {
+      denied: '请在角色管理中核对该菜单与按钮授权。',
+      missing: '请发布菜单，或在初始化模块时勾选补齐依赖菜单。',
+      disabled: '请在菜单管理中确认页面是否启用、是否隐藏。',
+      unavailable: '请核对关联表编码和启用状态。',
+    },
+  },
   transfer: {
+    dependencies: '同时补齐明细和关联表菜单',
+    dependencyScope: '明细放入隐藏目录，关联表在所选目录显示。使用本地按钮模板，不自动授权。',
+    detailMenus: '明细菜单',
+    lookupMenus: '关联表菜单',
     install: '初始化包',
     initialize: '初始化模块',
     installScope: '包含业务模块和依赖表结构。目标缺表时，从业务应用设计顶部的「初始化模块」导入。',

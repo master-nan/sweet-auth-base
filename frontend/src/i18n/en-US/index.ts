@@ -2,7 +2,26 @@ import ui from './ui'
 
 export default {
   ui,
+  readiness: {
+    title: 'Launch check', account: 'Current account · menus and actions', table: 'Object', menu: 'Menu',
+    issues: '{n} entries to review', passed: 'All {n} entries have access', retry: 'Check again',
+    master: 'Master', detail: 'Lines', lookup: 'Lookup', query: 'Search', create: 'Create', update: 'Edit', delete: 'Delete',
+    view: 'View', ok: 'Allowed', viaUpdate: 'Via edit', denied: 'No access', disabled: 'Disabled or hidden',
+    missing: 'Unpublished', unconfigured: 'Not set', unavailable: 'Unavailable', failed: 'Unable to load checks. Please retry.',
+    scope: 'Checks configuration and current grants only, not API policies or row access.',
+    buttons: 'Review actions and API bindings in Menus. Assign only required permissions in Roles.',
+    fix: {
+      denied: 'Review menu and action grants in Roles.',
+      missing: 'Publish a menu or include dependencies during setup.',
+      disabled: 'Review page visibility and status in Menus.',
+      unavailable: 'Check the linked table code and status.',
+    },
+  },
   transfer: {
+    dependencies: 'Include missing detail and lookup menus',
+    dependencyScope: 'Detail pages use a hidden folder. Lookups appear in the selected folder. Local templates only, no grants.',
+    detailMenus: 'Detail menus',
+    lookupMenus: 'Lookup menus',
     install: 'Setup package',
     initialize: 'Set up module',
     installScope: 'Includes the module and dependent schemas. Use Set up module in Business design if tables are missing.',

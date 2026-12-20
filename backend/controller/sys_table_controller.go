@@ -56,6 +56,18 @@ func (t *TableController) GetTableByID(ctx *gin.Context) {
 		_ = ctx.Error(err)
 		return
 	}
+	if ctx.Query("view") == "module-readiness" {
+		if !t.allowDesignTransfer(ctx, "module", false) {
+			return
+		}
+		rows, err := t.sysTableService.ModuleReadiness(ctx.Request.Context(), t.sysMenuService, id, ctx.MustGet("user").(model.SysUser).Id)
+		if err != nil {
+			_ = ctx.Error(err)
+			return
+		}
+		resp.SetData(rows)
+		return
+	}
 	if ctx.Query("view") == "design-package" {
 		scope := ctx.Query("scope")
 		if !t.allowDesignTransfer(ctx, scope, false) {

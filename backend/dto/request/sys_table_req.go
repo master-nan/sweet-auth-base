@@ -35,10 +35,11 @@ type FormLayoutEdit struct {
 }
 
 type ModuleInstall struct {
-	Mode     string          `json:"mode" binding:"required,oneof=check apply"`
-	Package  json.RawMessage `json:"package" binding:"required"`
-	ParentID int             `json:"parent_id"`
-	Revision string          `json:"revision"`
+	Dependencies bool            `json:"dependencies"`
+	Mode         string          `json:"mode" binding:"required,oneof=check apply"`
+	Package      json.RawMessage `json:"package" binding:"required"`
+	ParentID     int             `json:"parent_id"`
+	Revision     string          `json:"revision"`
 }
 
 type DesignTransfer struct {

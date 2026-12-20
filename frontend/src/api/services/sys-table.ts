@@ -244,7 +244,21 @@ export interface ModuleManifest {
   tables: { table_name: string; table_code: string }[]
 }
 
+export type ModuleAccessStatus = 'ok' | 'denied' | 'disabled' | 'missing' | 'unconfigured' | 'unavailable' | 'viaUpdate'
+export type ModuleAction = 'query' | 'detail' | 'create' | 'update' | 'delete'
+export interface ModuleAccess {
+  table_code: string
+  table_name: string
+  kind: 'master' | 'detail' | 'lookup'
+  menu: string
+  status: ModuleAccessStatus
+  actions: Partial<Record<ModuleAction, ModuleAccessStatus>> | null
+}
+
 export interface InstallReview {
+  detail_menus: string[] | null
+  lookup_menus: string[] | null
+  detail_folder: string
   table_code: string
   tables: string[] | null
   fields: string[] | null
@@ -441,9 +455,14 @@ export const useTableApi = () => {
       `/admin/table/id/${id}?view=design-package&scope=install`, localLoadingRequestConfig,
     )).data.data
 
-  const installModule = async (data: ModuleManifest, parent: string, revision?: string) =>
+  const moduleReadiness = async (id: number) =>
+    (await instance.get<ResponseData<ModuleAccess[]>>(
+      `/admin/table/id/${id}?view=module-readiness`, localLoadingRequestConfig,
+    )).data.data
+
+  const installModule = async (data: ModuleManifest, parent: string, dependencies: boolean, revision?: string) =>
     (await instance.post<ResponseData<InstallReview>>('/admin/table?view=module-install', {
-      mode: revision ? 'apply' : 'check', package: data, parent_id: Number(parent), revision,
+      mode: revision ? 'apply' : 'check', package: data, parent_id: Number(parent), dependencies, revision,
     }, localLoadingRequestConfig)).data.data
 
   const exportDesign = async (id: number, module = false) =>
@@ -603,6 +622,7 @@ export const useTableApi = () => {
     exportDesign,
     exportInstallation,
     installModule,
+    moduleReadiness,
     importDesign,
     deleteTable,
     initTable,

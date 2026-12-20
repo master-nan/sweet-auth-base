@@ -20,16 +20,19 @@ import (
 )
 
 type InstallReview struct {
-	Repair    bool     `json:"repair"`
-	Table     string   `json:"table_code"`
-	Tables    []string `json:"tables"`
-	Fields    []string `json:"fields"`
-	Relations []string `json:"relations"`
-	Menu      string   `json:"menu"`
-	Buttons   int      `json:"buttons"`
-	Design    bool     `json:"design"`
-	Revision  string   `json:"revision"`
-	Applied   bool     `json:"applied"`
+	Repair       bool     `json:"repair"`
+	Table        string   `json:"table_code"`
+	Tables       []string `json:"tables"`
+	Fields       []string `json:"fields"`
+	Relations    []string `json:"relations"`
+	Menu         string   `json:"menu"`
+	DetailMenus  []string `json:"detail_menus"`
+	LookupMenus  []string `json:"lookup_menus"`
+	DetailFolder string   `json:"detail_folder"`
+	Buttons      int      `json:"buttons"`
+	Design       bool     `json:"design"`
+	Revision     string   `json:"revision"`
+	Applied      bool     `json:"applied"`
 }
 
 type installPlan struct {
@@ -39,8 +42,14 @@ type installPlan struct {
 	newTables map[string]bool
 	columns   map[string][]model.SysTableField
 	relations []model.SysTableRelation
-	menu      *model.SysMenu
-	buttons   []model.SysMenuButton
+	folder    *model.SysMenu
+	pages     []installPage
+}
+
+type installPage struct {
+	Menu    model.SysMenu
+	Buttons []model.SysMenuButton
+	Detail  bool
 }
 
 func (s *SysTableService) installID() (int, error) {
@@ -449,14 +458,31 @@ func (s *SysTableService) InstallModule(ctx context.Context, pub *LowCodePublica
 		if err := s.planDocument(p, pkg.Design); err != nil {
 			return err
 		}
+		if req.Dependencies && len(pkg.Design.Menus) == 0 {
+			return myerrors.NewValidationError("请先发布主菜单，再导出带菜单的初始化包")
+		}
 		if len(pkg.Design.Menus) > 0 {
-			if err := pub.planInstallMenu(tx, p, pkg.Design.Menus[0], req.ParentID, apply); err != nil {
+			if err := pub.planInstallMenu(tx, p, p.review.Table, &pkg.Design.Menus[0], false, req.ParentID, apply); err != nil {
 				return err
+			}
+		}
+		if req.Dependencies {
+			details := map[string]bool{}
+			for _, rel := range pkg.Design.Relations {
+				details[rel.Table] = true
+			}
+			for _, spec := range pkg.Tables {
+				if spec.Code == p.review.Table {
+					continue
+				}
+				if err := pub.planInstallMenu(tx, p, spec.Code, nil, details[spec.Code], req.ParentID, apply); err != nil {
+					return err
+				}
 			}
 		}
 		// The revision covers the package, destination and additive plan;
 		// freshly allocated IDs intentionally differ between check and apply.
-		data, err := json.Marshal([]any{pkg, req.ParentID, p.review, p.menu, p.buttons, p.previous})
+		data, err := json.Marshal([]any{pkg, req.ParentID, req.Dependencies, p.review, p.folder, p.pages, p.previous})
 		if err != nil {
 			return err
 		}
@@ -467,7 +493,7 @@ func (s *SysTableService) InstallModule(ctx context.Context, pub *LowCodePublica
 		if req.Revision != p.review.Revision {
 			return myerrors.NewValidationError("初始化范围发生变化，请重新预检")
 		}
-		if len(p.newTables)+len(p.columns)+len(p.relations) == 0 && p.menu == nil {
+		if len(p.newTables)+len(p.columns)+len(p.relations)+len(p.pages) == 0 {
 			return nil
 		}
 		if err := s.applyInstallation(tx, p); err != nil {
@@ -489,9 +515,9 @@ func (s *SysTableService) InstallModule(ctx context.Context, pub *LowCodePublica
 
 // Never use a package as a source of API permissions, routes or hook code.
 // A new page uses local templates, with only its visual settings overlaid.
-func (pub *LowCodePublicationService) planInstallMenu(tx *gorm.DB, p *installPlan, page designMenu, parentID int, apply bool) error {
-	root := p.tables[p.review.Table]
-	if page.Name != lowCodeMenuName(root.TableCode) || !page.validDisplay() {
+func (pub *LowCodePublicationService) planInstallMenu(tx *gorm.DB, p *installPlan, code string, page *designMenu, detail bool, parentID int, apply bool) error {
+	root := p.tables[code]
+	if page != nil && (page.Name != lowCodeMenuName(code) || !page.validDisplay()) {
 		return myerrors.NewValidationError("只支持平台标准低代码菜单：" + page.Name)
 	}
 	if err := pub.ensureTableCanPublishLowCode(tx, *root); err != nil {
@@ -505,8 +531,8 @@ func (pub *LowCodePublicationService) planInstallMenu(tx *gorm.DB, p *installPla
 	if len(bound) > 0 {
 		current := bound[0]
 		// Existing deployments may use a local URL. Never rewrite it on setup.
-		if len(bound) != 1 || !current.State || current.IsHidden || current.Name != menu.Name || current.PageType != menu.PageType || current.TableCode != root.TableCode {
-			return myerrors.NewValidationError("目标菜单路径或绑定冲突：" + page.Name)
+		if len(bound) != 1 || !current.State || current.IsHidden || (page != nil && current.Name != menu.Name) || current.PageType != menu.PageType || current.TableCode != code {
+			return myerrors.NewValidationError("目标菜单路径或绑定冲突：" + menu.Name)
 		}
 		return nil
 	}
@@ -527,16 +553,70 @@ func (pub *LowCodePublicationService) planInstallMenu(tx *gorm.DB, p *installPla
 	if len(templates) == 0 {
 		return myerrors.NewValidationError("目标环境未初始化低代码按钮模板")
 	}
-	p.buttons = lowCodeDefaultMenuButtons(root.TableCode, templates)
+	buttons := lowCodeDefaultMenuButtons(code, templates)
+	menu.Pid = parent.Id
+	if page != nil {
+		if err := overlayInstallButtons(buttons, page.Buttons); err != nil {
+			return err
+		}
+		menu.Title, menu.Icon, menu.Sequence = page.Title, page.Icon, page.Sequence
+		p.review.Menu = parent.Title + " / " + menu.Title
+		p.review.Buttons = len(page.Buttons)
+	} else {
+		if !validLabel(menu.Title, 64) {
+			return myerrors.NewValidationError("依赖菜单标题无效：" + code)
+		}
+		menu.Sequence = uint8(30 + len(p.pages))
+		label := menu.Title + " (" + code + ")"
+		if detail {
+			if err := p.planDetailFolder(tx, parent, apply); err != nil {
+				return err
+			}
+			p.review.DetailMenus = append(p.review.DetailMenus, label)
+		} else {
+			p.review.LookupMenus = append(p.review.LookupMenus, parent.Title+" / "+label)
+		}
+	}
+	p.pages = append(p.pages, installPage{Menu: menu, Buttons: buttons, Detail: detail})
+	return nil
+}
+
+// Keep detail pages addressable for authorization while hiding their parent
+// from navigation. Existing directories must match; never relocate a menu.
+func (p *installPlan) planDetailFolder(tx *gorm.DB, parent model.SysMenu, apply bool) error {
+	if p.folder != nil {
+		return nil
+	}
+	hash := sha256.Sum256([]byte(p.review.Table))
+	name := fmt.Sprintf("doc_lines_%x", hash[:8])
+	var existing []model.SysMenu
+	if err := installLock(tx, apply).Where("name = ? OR path = ?", name, name).Find(&existing).Error; err != nil {
+		return err
+	}
+	if len(existing) > 0 {
+		f := existing[0]
+		if len(existing) != 1 || f.Name != name || f.Path != name || f.Pid != parent.Id || !f.IsHidden || !f.State || f.PageType != enum.MenuPageTypeDirectory || f.TableCode != "" {
+			return myerrors.NewValidationError("明细权限目录冲突，请核对目标目录：" + name)
+		}
+		p.folder = &f
+	} else {
+		title := []rune(p.tables[p.review.Table].TableName)
+		p.folder = &model.SysMenu{Basic: model.Basic{State: true}, Name: name, Path: name, Pid: parent.Id, Title: string(title[:min(56, len(title))]) + " · 明细权限", IsHidden: true, PageType: enum.MenuPageTypeDirectory, Component: "src/components/Layout/Layout.vue"}
+	}
+	p.review.DetailFolder = parent.Title + " / " + p.folder.Title
+	return nil
+}
+
+func overlayInstallButtons(buttons []model.SysMenuButton, display []designButton) error {
 	byCode := map[string]designButton{}
-	for _, b := range page.Buttons {
+	for _, b := range display {
 		if !b.validDisplay() || byCode[b.Code].Code != "" {
 			return myerrors.NewValidationError("按钮展示配置无效：" + b.Code)
 		}
 		byCode[b.Code] = b
 	}
-	for i := range p.buttons {
-		b := &p.buttons[i]
+	for i := range buttons {
+		b := &buttons[i]
 		if !b.IsButton {
 			continue
 		}
@@ -550,10 +630,6 @@ func (pub *LowCodePublicationService) planInstallMenu(tx *gorm.DB, p *installPla
 	if len(byCode) > 0 {
 		return myerrors.NewValidationError("存在目标环境不支持的自定义按钮")
 	}
-	menu.Title, menu.Icon, menu.Sequence, menu.Pid = page.Title, page.Icon, page.Sequence, parent.Id
-	p.menu = &menu
-	p.review.Menu = parent.Title + " / " + menu.Title
-	p.review.Buttons = len(page.Buttons)
 	return nil
 }
 
@@ -607,19 +683,39 @@ func (s *SysTableService) applyInstallation(tx *gorm.DB, p *installPlan) error {
 			return err
 		}
 	}
-	if p.menu == nil {
-		return nil
+	if p.folder != nil && p.folder.Id == 0 {
+		id, err := s.installID()
+		if err != nil {
+			return err
+		}
+		p.folder.Id = id
+		if err := tx.Create(p.folder).Error; err != nil {
+			return err
+		}
 	}
+	for i := range p.pages {
+		page := &p.pages[i]
+		if page.Detail {
+			page.Menu.Pid = p.folder.Id
+		}
+		if err := s.createInstallPage(tx, page); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *SysTableService) createInstallPage(tx *gorm.DB, page *installPage) error {
 	id, err := s.installID()
 	if err != nil {
 		return err
 	}
-	p.menu.Id = id
-	if err := tx.Create(p.menu).Error; err != nil {
+	page.Menu.Id = id
+	if err := tx.Create(&page.Menu).Error; err != nil {
 		return err
 	}
-	for i := range p.buttons {
-		b := &p.buttons[i]
+	for i := range page.Buttons {
+		b := &page.Buttons[i]
 		b.Id, err = s.installID()
 		if err != nil {
 			return err
