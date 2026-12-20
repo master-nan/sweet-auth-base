@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DesignPackage, DesignReview } from '@/api/services/sys-table'
-import { parsePackage, designDiff } from './design-transfer'
+import { parsePackage, parseInstallation, designDiff } from './design-transfer'
 
 const label = (key: string) => key
 const field = (code: string) =>
@@ -51,6 +51,21 @@ const fixture = (): DesignPackage => ({
   },
 })
 describe('设计配置包', () => {
+  it('仅初始化包允许补结构，已有表可单独导入其中的设计', () => {
+    const design = { ...fixture(), format: 'sweet.design/2' }
+    const file = JSON.stringify({
+      format: 'sweet.install/1',
+      design,
+      tables: [{ table_code: 'waybill' }],
+    })
+    expect(parseInstallation(file, label).design).toEqual(design)
+    expect(parsePackage(file, 'waybill', label)).toEqual(design)
+    expect(() => parseInstallation(JSON.stringify(design), label)).toThrow('invalidInstall')
+    expect(() => parseInstallation(file.replace('sweet.install/1', 'other'), label)).toThrow(
+      'invalidInstall',
+    )
+    expect(() => parsePackage(file, 'another', label)).toThrow('wrongTable')
+  })
   it('模块按表定位字段，仅展示有变化的权限场景、汇总和入口外观', () => {
     const backup = fixture()
     backup.format = 'sweet.design/2'

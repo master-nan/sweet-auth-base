@@ -319,22 +319,32 @@ func (s *SysTableService) ExportDesign(ctx context.Context, id int, scope string
 
 func parseDesign(raw json.RawMessage) (DesignPackage, error) {
 	var pkg DesignPackage
+	if err := decodeDesignPackage(raw, &pkg); err != nil {
+		return pkg, err
+	}
+	if (pkg.Format != designFormat && pkg.Format != moduleFormat) || pkg.Table == "" {
+		return pkg, myerrors.NewValidationError("配置包格式不正确、版本不支持或内容不完整")
+	}
+	return pkg, nil
+}
+
+func decodeDesignPackage(raw json.RawMessage, pkg any) error {
 	invalid := myerrors.NewValidationError("配置包格式不正确、版本不支持或内容不完整")
 	if len(raw) > designSizeLimit {
-		return pkg, myerrors.NewValidationError("配置包不能超过 2 MiB")
+		return myerrors.NewValidationError("配置包不能超过 2 MiB")
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&pkg) != nil || (pkg.Format != designFormat && pkg.Format != moduleFormat) || pkg.Table == "" {
-		return pkg, invalid
+	if dec.Decode(pkg) != nil {
+		return invalid
 	}
 	// A missing layout or a missing boolean must not silently become a reset.
 	normalized, err := json.Marshal(pkg)
 	var before, after any
 	if err != nil || json.Unmarshal(raw, &before) != nil || json.Unmarshal(normalized, &after) != nil || !reflect.DeepEqual(before, after) {
-		return pkg, invalid
+		return invalid
 	}
-	return pkg, nil
+	return nil
 }
 
 func compareFields(table string, current, incoming []designField) error {

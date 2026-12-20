@@ -34,6 +34,13 @@ type FormLayoutEdit struct {
 	Widths   []FormWidthChange `json:"widths"`
 }
 
+type ModuleInstall struct {
+	Mode     string          `json:"mode" binding:"required,oneof=check apply"`
+	Package  json.RawMessage `json:"package" binding:"required"`
+	ParentID int             `json:"parent_id"`
+	Revision string          `json:"revision"`
+}
+
 type DesignTransfer struct {
 	Scope    string          `json:"scope,omitempty"`
 	Mode     string          `json:"mode"`

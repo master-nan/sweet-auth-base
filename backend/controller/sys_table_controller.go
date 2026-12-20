@@ -61,6 +61,15 @@ func (t *TableController) GetTableByID(ctx *gin.Context) {
 		if !t.allowDesignTransfer(ctx, scope, false) {
 			return
 		}
+		if scope == "install" {
+			pkg, err := t.sysTableService.ExportInstallation(ctx.Request.Context(), id)
+			if err != nil {
+				_ = ctx.Error(err)
+				return
+			}
+			resp.SetData(pkg)
+			return
+		}
 		pkg, err := t.sysTableService.ExportDesign(ctx.Request.Context(), id, scope)
 		if err != nil {
 			_ = ctx.Error(err)
@@ -204,6 +213,23 @@ func (t *TableController) QueryTable(ctx *gin.Context) {
 func (t *TableController) CreateTable(ctx *gin.Context) {
 	resp := response.NewResponse()
 	ctx.Set("response", resp)
+	if ctx.Query("view") == "module-install" {
+		if !t.allowDesignTransfer(ctx, "install", true) {
+			return
+		}
+		var req request.ModuleInstall
+		if err := ctx.ShouldBindJSON(&req); err != nil {
+			_ = ctx.Error(myerrors.ErrParamInvalid)
+			return
+		}
+		review, err := t.sysTableService.InstallModule(ctx.Request.Context(), t.publication, req)
+		if err != nil {
+			_ = ctx.Error(err)
+			return
+		}
+		resp.SetData(review)
+		return
+	}
 	var data request.TableCreateReq
 	translator := t.translators["zh"]
 	err := utils.ValidatorBody[request.TableCreateReq](ctx, &data, translator)
@@ -290,10 +316,13 @@ func (t *TableController) UpdateTable(ctx *gin.Context) {
 func (t *TableController) allowDesignTransfer(ctx *gin.Context, scope string, write bool) bool {
 	user := ctx.MustGet("user").(model.SysUser)
 	required := map[string][]string{"develop_database": {"field_manager"}}
-	if scope == "module" {
+	if scope == "module" || scope == "install" {
 		required["develop_database"] = append(required["develop_database"], "query_field", "query_relation")
 		required["system_menu"] = []string{"query", "query_button"}
-		if write {
+		if write && scope == "install" {
+			required["develop_database"] = append(required["develop_database"], "create", "create_field", "create_relation", "publish")
+			required["system_menu"] = append(required["system_menu"], "create", "create_button")
+		} else if write {
 			required["develop_database"] = append(required["develop_database"], "update_field", "update_relation")
 			required["system_menu"] = append(required["system_menu"], "update", "update_button")
 		}

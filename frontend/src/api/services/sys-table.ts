@@ -238,6 +238,25 @@ export interface DesignReview {
   applied: boolean
 }
 
+export interface ModuleManifest {
+  format: 'sweet.install/1'
+  design: DesignPackage
+  tables: { table_name: string; table_code: string }[]
+}
+
+export interface InstallReview {
+  table_code: string
+  tables: string[] | null
+  fields: string[] | null
+  relations: string[] | null
+  menu: string
+  buttons: number
+  design: boolean
+  repair: boolean
+  applied: boolean
+  revision: string
+}
+
 export interface Table extends Basic {
   form_layout?: FormLayout
   table_name: string
@@ -417,6 +436,16 @@ export const useTableApi = () => {
       layout_edit: { layout, widths },
     })).data
 
+  const exportInstallation = async (id: number) =>
+    (await instance.get<ResponseData<ModuleManifest>>(
+      `/admin/table/id/${id}?view=design-package&scope=install`, localLoadingRequestConfig,
+    )).data.data
+
+  const installModule = async (data: ModuleManifest, parent: string, revision?: string) =>
+    (await instance.post<ResponseData<InstallReview>>('/admin/table?view=module-install', {
+      mode: revision ? 'apply' : 'check', package: data, parent_id: Number(parent), revision,
+    }, localLoadingRequestConfig)).data.data
+
   const exportDesign = async (id: number, module = false) =>
     (await instance.get<ResponseData<DesignPackage>>(
       `/admin/table/id/${id}?view=design-package${module ? '&scope=module' : ''}`, localLoadingRequestConfig,
@@ -572,6 +601,8 @@ export const useTableApi = () => {
     updateTable,
     saveFormLayout,
     exportDesign,
+    exportInstallation,
+    installModule,
     importDesign,
     deleteTable,
     initTable,

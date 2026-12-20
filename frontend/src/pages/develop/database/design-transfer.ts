@@ -1,16 +1,35 @@
 import type {
   DesignPackage,
   DesignReview,
+  ModuleManifest,
   DesignArea,
   DocumentRule,
 } from '@/api/services/sys-table'
 type Label = (key: string, values?: Record<string, string | number>) => string
 export const maxSize = 2 * 1024 * 1024
 
+export function parseInstallation(text: string, label: Label): ModuleManifest {
+  try {
+    const pkg = JSON.parse(text) as ModuleManifest
+    if (
+      pkg?.format === 'sweet.install/1' &&
+      pkg.design?.format === 'sweet.design/2' &&
+      pkg.design.table_code &&
+      Array.isArray(pkg.tables) &&
+      pkg.tables.some((t) => t.table_code === pkg.design.table_code)
+    )
+      return pkg
+  } catch {
+    // Malformed files and plain design packages share the same actionable error.
+  }
+  throw new Error(label('invalidInstall'))
+}
+
 export function parsePackage(text: string, tableCode: string, label: Label): DesignPackage {
   let pkg: DesignPackage
   try {
-    pkg = JSON.parse(text) as DesignPackage
+    const parsed = JSON.parse(text) as DesignPackage | ModuleManifest
+    pkg = parsed?.format === 'sweet.install/1' ? parsed.design : parsed
   } catch {
     throw new Error(label('invalid'))
   }

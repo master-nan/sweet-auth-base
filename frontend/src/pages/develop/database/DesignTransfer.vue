@@ -20,7 +20,7 @@
       <div class="body">
         <div class="row items-center q-gutter-sm">
           <q-btn-toggle
-            v-model="exportModule"
+            v-model="scope"
             :disable="busy"
             unelevated
             no-caps
@@ -28,8 +28,9 @@
             color="grey-2"
             text-color="grey-9"
             :options="[
-              { label: label('design'), value: false },
-              { label: label('module'), value: true },
+              { label: label('design'), value: 'design' },
+              { label: label('module'), value: 'module' },
+              { label: label('install'), value: 'install' },
             ]"
           />
           <q-space />
@@ -42,7 +43,7 @@
             @click="downloadCurrent"
           />
         </div>
-        <div class="code q-mt-sm">{{ label(exportModule ? 'moduleScope' : 'designScope') }}</div>
+        <div class="code q-mt-sm">{{ label(scope + 'Scope') }}</div>
         <template v-if="canImport">
           <q-separator class="q-my-md" />
           <div class="row items-center no-wrap q-gutter-sm">
@@ -165,6 +166,7 @@ import {
   type Table,
   type DesignReview,
   type DesignPackage,
+  type ModuleManifest,
 } from '@/api/services/sys-table'
 import { designDiff, maxSize, parsePackage } from './design-transfer'
 const props = defineProps<{ table: Table; canImport: boolean }>()
@@ -175,7 +177,7 @@ const label = (key: string, values: Record<string, string | number> = {}) =>
 const api = useTableApi(),
   q = useQuasar()
 const file = shallowRef<File | null>(null)
-const exportModule = ref(false)
+const scope = ref<'design' | 'module' | 'install'>('design')
 const busy = ref(false),
   failure = ref(''),
   backedUp = ref(false)
@@ -204,17 +206,22 @@ async function run(action: () => Promise<void>) {
     busy.value = false
   }
 }
-function download(pkg: DesignPackage, kind: string) {
+function download(dataPackage: DesignPackage | ModuleManifest, kind: string) {
+  const pkg = dataPackage?.format === 'sweet.install/1' ? dataPackage.design : dataPackage
   if (
     !['sweet.design/1', 'sweet.design/2'].includes(pkg?.format) ||
     pkg.table_code !== props.table.table_code
   )
     throw new Error(label('invalid'))
-  const data = JSON.stringify(pkg)
+  const data = JSON.stringify(dataPackage)
   if (new Blob([data]).size > maxSize) throw new Error(label('limit'))
   const result = exportFile(
     pkg.table_code +
-      (pkg.format === 'sweet.design/2' ? '-module-' : '-design-') +
+      (dataPackage.format === 'sweet.install/1'
+        ? '-install-'
+        : pkg.format === 'sweet.design/2'
+          ? '-module-'
+          : '-design-') +
       kind +
       '-' +
       new Date().toISOString().replaceAll(':', '-') +
@@ -226,7 +233,12 @@ function download(pkg: DesignPackage, kind: string) {
 }
 function downloadCurrent() {
   return run(async () =>
-    download(await api.exportDesign(props.table.id, exportModule.value), 'export'),
+    download(
+      scope.value === 'install'
+        ? await api.exportInstallation(props.table.id)
+        : await api.exportDesign(props.table.id, scope.value === 'module'),
+      'export',
+    ),
   )
 }
 function backup() {

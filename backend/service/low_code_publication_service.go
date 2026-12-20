@@ -210,10 +210,15 @@ func (s *LowCodePublicationService) ensureLowCodeMenu(tx *gorm.DB, table model.S
 	if err != nil {
 		return 0, err
 	}
-	menu = model.SysMenu{
-		Basic:     model.Basic{Id: int(id), State: true},
+	menu = newLowCodePage(table, parentID, int(id))
+	return menu.Id, s.sysMenuRepo.Create(tx, &menu)
+}
+
+func newLowCodePage(table model.SysTable, parentID, id int) model.SysMenu {
+	return model.SysMenu{
+		Basic:     model.Basic{Id: id, State: true},
 		Pid:       parentID,
-		Name:      name,
+		Name:      lowCodeMenuName(table.TableCode),
 		Path:      "generalization/" + table.TableCode,
 		Component: "pages/develop/generalization/Index.vue",
 		Title:     table.TableName,
@@ -222,7 +227,6 @@ func (s *LowCodePublicationService) ensureLowCodeMenu(tx *gorm.DB, table model.S
 		PageType:  enum.MenuPageTypeLowCode,
 		TableCode: table.TableCode,
 	}
-	return menu.Id, s.sysMenuRepo.Create(tx, &menu)
 }
 
 func (s *LowCodePublicationService) hideDuplicateLowCodeMenus(tx *gorm.DB, tableCode string, keepMenuID int) error {

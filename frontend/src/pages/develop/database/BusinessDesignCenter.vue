@@ -34,6 +34,16 @@
           <div class="title">
             <strong>{{ directory || t('listStudio.all') }}</strong>
             <q-badge color="primary" outline>{{ items.length }}</q-badge>
+            <q-space />
+            <q-btn
+              v-if="canInstall && canPublish"
+              outline
+              color="primary"
+              icon="post_add"
+              :label="t('transfer.initialize')"
+              :disable="busy"
+              @click="installing = true"
+            />
           </div>
           <q-table
             flat
@@ -108,6 +118,12 @@
     :can-import="canImport"
     @close="selected = null"
   />
+  <module-install
+    v-if="installing"
+    :load-parents="loadParents"
+    @close="installing = false"
+    @installed="onInstalled"
+  />
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
@@ -116,6 +132,13 @@ import { useI18n } from 'vue-i18n'
 import type { Table } from '@/api/services/sys-table'
 import type { DesignerMode } from './form-design'
 import DesignTransfer from './DesignTransfer.vue'
+import ModuleInstall from './ModuleInstall.vue'
+const installing = ref(false)
+function onInstalled(code: string) {
+  directory.value = ''
+  keyword.value = code
+  emit('installed')
+}
 const selected = ref<Table | null>(null)
 type Item = Table & { directory: string; is_published?: boolean }
 const props = defineProps<{
@@ -123,9 +146,12 @@ const props = defineProps<{
   busy: boolean
   canPublish: boolean
   canImport: boolean
+  canInstall: boolean
+  loadParents: () => Promise<{ items: { label: string; value: string }[]; model: string }>
 }>()
 const emit = defineEmits<{
   close: []
+  installed: []
   structure: [row: Table, tab: 'fields' | 'relations']
   design: [row: Table, mode: DesignerMode, detail?: boolean]
   publish: [row: Table]
@@ -246,6 +272,7 @@ main {
 }
 .title {
   margin-bottom: 16px;
+  flex-wrap: wrap;
 }
 .q-table__container {
   min-height: 0;
