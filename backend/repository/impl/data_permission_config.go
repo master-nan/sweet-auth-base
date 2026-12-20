@@ -542,22 +542,6 @@ func (r *DataGrantRepositoryImpl) ListByPolicyForConfigDB(
 	return values, err
 }
 
-func (r *DataGrantRepositoryImpl) RoleExistsForConfig(db *gorm.DB, roleId int) (bool, error) {
-	var count int64
-	err := db.Model(&model.SysRole{}).
-		Where("id = ? AND state = ?", roleId, true).
-		Count(&count).Error
-	return count > 0, err
-}
-
-func (r *DataGrantRepositoryImpl) UserExistsForConfig(db *gorm.DB, userId int) (bool, error) {
-	var count int64
-	err := db.Model(&model.SysUser{}).
-		Where("id = ? AND state = ?", userId, true).
-		Count(&count).Error
-	return count > 0, err
-}
-
 func (r *DataGrantRepositoryImpl) FindActiveSubjectIDsForConfigDB(db *gorm.DB, subjectType string, ids []int) ([]int, error) {
 	if len(ids) == 0 {
 		return []int{}, nil

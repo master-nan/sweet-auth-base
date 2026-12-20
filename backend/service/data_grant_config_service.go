@@ -369,29 +369,6 @@ func (s *DataGrantConfigService) preflightValidator() dataPermissionConfigValida
 	}
 }
 
-func (s *DataGrantConfigService) grantSubjectExists(
-	tx *gorm.DB,
-	subjectType string,
-	subjectId int,
-) (bool, error) {
-	var (
-		exists bool
-		err    error
-	)
-	switch subjectType {
-	case model.DataGrantSubjectTypeRole:
-		exists, err = s.grantRepo.RoleExistsForConfig(tx, subjectId)
-	case model.DataGrantSubjectTypeUser:
-		exists, err = s.grantRepo.UserExistsForConfig(tx, subjectId)
-	default:
-		return false, myerrors.ErrDataGrantSubjectTypeInvalid
-	}
-	if err != nil {
-		return false, myerrors.WrapDatabaseError(err)
-	}
-	return exists, nil
-}
-
 func (s *DataGrantConfigService) ensureGrantAbsent(
 	tx *gorm.DB,
 	grant model.DataGrant,

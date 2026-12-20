@@ -142,7 +142,7 @@ onUnmounted(() => {
   unSubscribe()
 })
 
-const unSubscribe = tagViewStore.$subscribe((mutation, state) => {
+const unSubscribe = tagViewStore.$subscribe((_, state) => {
   keepAliveStore.setKeepAliveList(state.tagView)
   LocalStorage.set('tagView', state.tagView)
 })

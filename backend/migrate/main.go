@@ -271,10 +271,6 @@ func newMigrationID(sf *utils.Snowflake) (int, error) {
 	return int(id), nil
 }
 
-func seedBaseData(db *gorm.DB, cfg *config.Server, sf *utils.Snowflake) error {
-	return runSeedSteps(db, cfg, sf, baseSeedSteps())
-}
-
 func repairSeededMenuButtonDefaults(db *gorm.DB) error {
 	if err := db.Model(&model.SysMenuButton{}).
 		Where("display_mode = '' OR display_mode IS NULL").

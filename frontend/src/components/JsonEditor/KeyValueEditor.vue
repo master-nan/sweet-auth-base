@@ -22,7 +22,7 @@
           {{ t('ui.noDataAvailableClickOnTheTopPlusSignTo') }}
         </div>
         <div
-          v-for="(entry, index) in entries"
+          v-for="(_, index) in entries"
           :key="`entry-${index}`"
           class="row items-center q-mb-sm"
         >

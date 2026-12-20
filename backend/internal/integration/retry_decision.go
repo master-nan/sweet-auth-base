@@ -340,10 +340,6 @@ func containsInt(values []int, target int) bool {
 	return false
 }
 
-func validRemoteIdempotency(mode, header string) bool {
-	return retrycontract.ValidRemoteIdempotency(mode, header)
-}
-
 // ValidRemoteIdempotencyContract 校验 InterfaceDefinition 的 Method 与远端幂等声明组合。
 func ValidRemoteIdempotencyContract(method, mode, header string) bool {
 	method = strings.ToUpper(strings.TrimSpace(method))

@@ -10,7 +10,7 @@
 4. 列表中的行号只帮助首次定位，代码变化后应以方法名搜索为准。
 5. 本页不包含测试、Swagger/Wire 生成物、依赖锁文件和第三方代码。测试应从相邻测试文件及工程指南的测试章节进入。
 
-当前索引覆盖 **610 个生产源码文件**、**6236 个命名函数或方法**：Go 383 个文件，Vue 123 个文件，TypeScript 99 个文件，Node 运维脚本 5 个文件。
+本索引按模块列出生产代码入口，新增文件和行号以当前仓库为准。
 
 ## 2. 增加功能时的固定顺序
 
@@ -2407,7 +2407,6 @@
 | [`isPlatformRetryHTTPStatus`](../../backend/internal/integration/retry_decision.go#L321) | 判断外部集成是否满足指定条件。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 保持规则与 HTTP/Gin 解耦，并补边界和并发测试。 |
 | [`containsString`](../../backend/internal/integration/retry_decision.go#L325) | 判断外部集成是否满足指定条件。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 保持规则与 HTTP/Gin 解耦，并补边界和并发测试。 |
 | [`containsInt`](../../backend/internal/integration/retry_decision.go#L334) | 判断外部集成是否满足指定条件。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 保持规则与 HTTP/Gin 解耦，并补边界和并发测试。 |
-| [`validRemoteIdempotency`](../../backend/internal/integration/retry_decision.go#L343) | 实现 `valid Remote Idempotency` 对应的外部集成规则或操作。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 保持规则与 HTTP/Gin 解耦，并补边界和并发测试。 |
 | [`ValidRemoteIdempotencyContract`](../../backend/internal/integration/retry_decision.go#L348) | 实现 `Valid Remote Idempotency Contract` 对应的外部集成规则或操作。 | 这是包外或组件外可调用入口；新增调用方前先确认它是否属于稳定业务边界。 | 保持规则与 HTTP/Gin 解耦，并补边界和并发测试。 |
 
 ### [`backend/internal/integration/retry_policy_snapshot.go`](../../backend/internal/integration/retry_policy_snapshot.go)
@@ -3619,7 +3618,6 @@
 | [`migrationCachePrefixes`](../../backend/migrate/main.go#L235) | 实现 `migration Cache Prefixes` 对应的数据库升级规则或操作。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 验证 fresh、upgrade、幂等、checksum 和并发启动。 |
 | [`deleteRedisKeysByPrefix`](../../backend/migrate/main.go#L253) | 删除或清理数据库升级数据。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 验证 fresh、upgrade、幂等、checksum 和并发启动。 |
 | [`newMigrationID`](../../backend/migrate/main.go#L273) | 创建或组装数据库升级所需对象。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 验证 fresh、upgrade、幂等、checksum 和并发启动。 |
-| [`seedBaseData`](../../backend/migrate/main.go#L281) | 实现 `seed Base Data` 对应的数据库升级规则或操作。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 验证 fresh、upgrade、幂等、checksum 和并发启动。 |
 | [`repairSeededMenuButtonDefaults`](../../backend/migrate/main.go#L285) | 实现 `repair Seeded Menu Button Defaults` 对应的数据库升级规则或操作。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 验证 fresh、upgrade、幂等、checksum 和并发启动。 |
 | [`seedConfigure`](../../backend/migrate/main.go#L296) | 实现 `seed Configure` 对应的数据库升级规则或操作。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 验证 fresh、upgrade、幂等、checksum 和并发启动。 |
 | [`seedDicts`](../../backend/migrate/main.go#L358) | 实现 `seed Dicts` 对应的数据库升级规则或操作。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 验证 fresh、upgrade、幂等、checksum 和并发启动。 |
@@ -4163,8 +4161,6 @@
 | [`DataGrantRepository.ListEffectiveBySubjects`](../../backend/repository/data_permission_config.go#L67) | 按条件查询数据权限列表或分页结果。 | 由 `DataGrantRepository` 的实现者提供，调用方只依赖该接口，不依赖具体数据库或外部实现。 | 保持接口最小，只暴露业务真正需要的查询或写入。 |
 | [`DataGrantRepository.ListByResourceForConfigDB`](../../backend/repository/data_permission_config.go#L68) | 按条件查询数据权限列表或分页结果。 | 由 `DataGrantRepository` 的实现者提供，调用方只依赖该接口，不依赖具体数据库或外部实现。 | 保持接口最小，只暴露业务真正需要的查询或写入。 |
 | [`DataGrantRepository.ListByPolicyForConfigDB`](../../backend/repository/data_permission_config.go#L69) | 按条件查询数据权限列表或分页结果。 | 由 `DataGrantRepository` 的实现者提供，调用方只依赖该接口，不依赖具体数据库或外部实现。 | 保持接口最小，只暴露业务真正需要的查询或写入。 |
-| [`DataGrantRepository.RoleExistsForConfig`](../../backend/repository/data_permission_config.go#L70) | 实现 `Role Exists For Config` 对应的数据权限规则或操作。 | 由 `DataGrantRepository` 的实现者提供，调用方只依赖该接口，不依赖具体数据库或外部实现。 | 保持接口最小，只暴露业务真正需要的查询或写入。 |
-| [`DataGrantRepository.UserExistsForConfig`](../../backend/repository/data_permission_config.go#L71) | 实现 `User Exists For Config` 对应的数据权限规则或操作。 | 由 `DataGrantRepository` 的实现者提供，调用方只依赖该接口，不依赖具体数据库或外部实现。 | 保持接口最小，只暴露业务真正需要的查询或写入。 |
 | [`DataGrantRepository.FindActiveSubjectIDsForConfigDB`](../../backend/repository/data_permission_config.go#L72) | 读取数据权限数据并返回受控结果。 | 由 `DataGrantRepository` 的实现者提供，调用方只依赖该接口，不依赖具体数据库或外部实现。 | 保持接口最小，只暴露业务真正需要的查询或写入。 |
 | [`DataGrantRepository.CountByResourceForConfig`](../../backend/repository/data_permission_config.go#L73) | 实现 `Count By Resource For Config` 对应的数据权限规则或操作。 | 由 `DataGrantRepository` 的实现者提供，调用方只依赖该接口，不依赖具体数据库或外部实现。 | 保持接口最小，只暴露业务真正需要的查询或写入。 |
 | [`DataGrantRepository.CountByResourceOperationForConfig`](../../backend/repository/data_permission_config.go#L74) | 实现 `Count By Resource Operation For Config` 对应的数据权限规则或操作。 | 由 `DataGrantRepository` 的实现者提供，调用方只依赖该接口，不依赖具体数据库或外部实现。 | 保持接口最小，只暴露业务真正需要的查询或写入。 |
@@ -4368,8 +4364,6 @@
 | [`DataGrantRepositoryImpl.ListEffectiveBySubjects`](../../backend/repository/impl/data_permission_config.go#L483) | 按条件查询数据权限列表或分页结果。 | 这是包外或组件外可调用入口；新增调用方前先确认它是否属于稳定业务边界。 | 核对 context、事务句柄、锁、索引、批量行为和 PostgreSQL 差异。 |
 | [`DataGrantRepositoryImpl.ListByResourceForConfigDB`](../../backend/repository/impl/data_permission_config.go#L521) | 按条件查询数据权限列表或分页结果。 | 这是包外或组件外可调用入口；新增调用方前先确认它是否属于稳定业务边界。 | 核对 context、事务句柄、锁、索引、批量行为和 PostgreSQL 差异。 |
 | [`DataGrantRepositoryImpl.ListByPolicyForConfigDB`](../../backend/repository/impl/data_permission_config.go#L533) | 按条件查询数据权限列表或分页结果。 | 这是包外或组件外可调用入口；新增调用方前先确认它是否属于稳定业务边界。 | 核对 context、事务句柄、锁、索引、批量行为和 PostgreSQL 差异。 |
-| [`DataGrantRepositoryImpl.RoleExistsForConfig`](../../backend/repository/impl/data_permission_config.go#L545) | 实现 `Role Exists For Config` 对应的数据权限规则或操作。 | 这是包外或组件外可调用入口；新增调用方前先确认它是否属于稳定业务边界。 | 核对 context、事务句柄、锁、索引、批量行为和 PostgreSQL 差异。 |
-| [`DataGrantRepositoryImpl.UserExistsForConfig`](../../backend/repository/impl/data_permission_config.go#L553) | 实现 `User Exists For Config` 对应的数据权限规则或操作。 | 这是包外或组件外可调用入口；新增调用方前先确认它是否属于稳定业务边界。 | 核对 context、事务句柄、锁、索引、批量行为和 PostgreSQL 差异。 |
 | [`DataGrantRepositoryImpl.FindActiveSubjectIDsForConfigDB`](../../backend/repository/impl/data_permission_config.go#L561) | 读取数据权限数据并返回受控结果。 | 这是包外或组件外可调用入口；新增调用方前先确认它是否属于稳定业务边界。 | 核对 context、事务句柄、锁、索引、批量行为和 PostgreSQL 差异。 |
 | [`DataGrantRepositoryImpl.CountByResourceForConfig`](../../backend/repository/impl/data_permission_config.go#L578) | 实现 `Count By Resource For Config` 对应的数据权限规则或操作。 | 这是包外或组件外可调用入口；新增调用方前先确认它是否属于稳定业务边界。 | 核对 context、事务句柄、锁、索引、批量行为和 PostgreSQL 差异。 |
 | [`DataGrantRepositoryImpl.CountByResourceOperationForConfig`](../../backend/repository/impl/data_permission_config.go#L586) | 实现 `Count By Resource Operation For Config` 对应的数据权限规则或操作。 | 这是包外或组件外可调用入口；新增调用方前先确认它是否属于稳定业务边界。 | 核对 context、事务句柄、锁、索引、批量行为和 PostgreSQL 差异。 |
@@ -5755,7 +5749,6 @@
 | [`newDataGrantFromRequest`](../../backend/service/data_grant_config_service.go#L312) | 创建或组装平台基础所需对象。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 核对权限、事务、Audit、状态变化、并发和失败补偿。 |
 | [`DataGrantConfigService.validateGrantContext`](../../backend/service/data_grant_config_service.go#L343) | 验证平台基础输入或前置条件。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 核对权限、事务、Audit、状态变化、并发和失败补偿。 |
 | [`DataGrantConfigService.preflightValidator`](../../backend/service/data_grant_config_service.go#L359) | 实现 `preflight Validator` 对应的平台基础规则或操作。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 核对权限、事务、Audit、状态变化、并发和失败补偿。 |
-| [`DataGrantConfigService.grantSubjectExists`](../../backend/service/data_grant_config_service.go#L372) | 实现 `grant Subject Exists` 对应的平台基础规则或操作。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 核对权限、事务、Audit、状态变化、并发和失败补偿。 |
 | [`DataGrantConfigService.ensureGrantAbsent`](../../backend/service/data_grant_config_service.go#L395) | 验证平台基础输入或前置条件。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 核对权限、事务、Audit、状态变化、并发和失败补偿。 |
 | [`DataGrantConfigService.findGrantForUpdate`](../../backend/service/data_grant_config_service.go#L419) | 读取平台基础数据并返回受控结果。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 核对权限、事务、Audit、状态变化、并发和失败补偿。 |
 | [`DataGrantConfigService.grantDetail`](../../backend/service/data_grant_config_service.go#L430) | 实现 `grant Detail` 对应的平台基础规则或操作。 | 仅供当前包或当前文件内部流程调用；若只有一个消费者，继续保留在职责所有者附近。 | 核对权限、事务、Audit、状态变化、并发和失败补偿。 |
@@ -7853,20 +7846,6 @@
 | [`handleOpen`](../../frontend/src/components/Cascader/CascaderSelect.vue#L284) | 执行平台基础的主要处理流程。 | 由模板事件、生命周期、computed/watch 或同文件流程调用；修改时同时检查 loading、错误和权限状态。 | 核对 Props 默认值、事件、禁用态、可访问性和响应式宽度。 |
 | [`validate`](../../frontend/src/components/Cascader/CascaderSelect.vue#L290) | 验证平台基础输入或前置条件。 | 由模板事件、生命周期、computed/watch 或同文件流程调用；修改时同时检查 loading、错误和权限状态。 | 核对 Props 默认值、事件、禁用态、可访问性和响应式宽度。 |
 
-### [`frontend/src/components/CountTo/CountTo.vue`](../../frontend/src/components/CountTo/CountTo.vue)
-
-- **文件职责：** 平台基础前端组件文件，集中保存 Count To 对应的实现和稳定边界。
-- **何时使用：** 多个页面需要同一种有明确产品语义的交互时使用，并保持输入、事件和状态职责清楚。
-- **后续扩展：** 先沿用同目录页面和 Quasar 组件写法，并同步权限、加载、空状态、错误和暗色模式。
-
-| 方法 | 作用 | 何时调用、怎么用 | 修改时检查 |
-| --- | --- | --- | --- |
-| [`run`](../../frontend/src/components/CountTo/CountTo.vue#L49) | 执行平台基础的主要处理流程。 | 由模板事件、生命周期、computed/watch 或同文件流程调用；修改时同时检查 loading、错误和权限状态。 | 核对 Props 默认值、事件、禁用态、可访问性和响应式宽度。 |
-| [`onStarted`](../../frontend/src/components/CountTo/CountTo.vue#L53) | 响应平台基础界面或运行事件。 | 由模板事件、生命周期、computed/watch 或同文件流程调用；修改时同时检查 loading、错误和权限状态。 | 核对 Props 默认值、事件、禁用态、可访问性和响应式宽度。 |
-| [`onFinished`](../../frontend/src/components/CountTo/CountTo.vue#L54) | 响应平台基础界面或运行事件。 | 由模板事件、生命周期、computed/watch 或同文件流程调用；修改时同时检查 loading、错误和权限状态。 | 核对 Props 默认值、事件、禁用态、可访问性和响应式宽度。 |
-| [`start`](../../frontend/src/components/CountTo/CountTo.vue#L59) | 启动或打开平台基础资源。 | 由模板事件、生命周期、computed/watch 或同文件流程调用；修改时同时检查 loading、错误和权限状态。 | 核对 Props 默认值、事件、禁用态、可访问性和响应式宽度。 |
-| [`formatNumber`](../../frontend/src/components/CountTo/CountTo.vue#L64) | 把平台基础值转换为展示或传输格式。 | 由模板事件、生命周期、computed/watch 或同文件流程调用；修改时同时检查 loading、错误和权限状态。 | 核对 Props 默认值、事件、禁用态、可访问性和响应式宽度。 |
-
 ### [`frontend/src/components/DateTime/SweetDateTimePicker.vue`](../../frontend/src/components/DateTime/SweetDateTimePicker.vue)
 
 - **文件职责：** 平台基础前端组件文件，集中保存 Sweet Date Time Picker 对应的实现和稳定边界。
@@ -8175,13 +8154,6 @@
 
 该文件没有命名函数或方法，主要提供类型、常量、模板、样式或声明。
 
-### [`frontend/src/components/Login/CornerBottom.vue`](../../frontend/src/components/Login/CornerBottom.vue)
-
-- **文件职责：** 平台基础前端组件文件，集中保存 Corner Bottom 对应的实现和稳定边界。
-- **何时使用：** 多个页面需要同一种有明确产品语义的交互时使用，并保持输入、事件和状态职责清楚。
-- **后续扩展：** 先沿用同目录页面和 Quasar 组件写法，并同步权限、加载、空状态、错误和暗色模式。
-
-该文件没有命名函数或方法，主要提供类型、常量、模板、样式或声明。
 
 ### [`frontend/src/components/Login/LoginIllustration.vue`](../../frontend/src/components/Login/LoginIllustration.vue)
 

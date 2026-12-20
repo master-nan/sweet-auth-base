@@ -924,7 +924,7 @@ const fetchRelationOptions = async (field: TableField, cfg: any, page: number, k
   return { options: buildRuntimeRelationOptions(field, result.items), total: result.total }
 }
 
-const loadSelectedRelationOptions = async (field: TableField, cfg: any, knownOptions: any[]) => {
+const loadSelectedRelationOptions = async (field: TableField, knownOptions: any[]) => {
   const selectedValues = currentFieldValues(field)
   if (selectedValues.length === 0) return []
 
@@ -976,7 +976,7 @@ const loadRelationOptions = async (
     const cachedSelectedOptions = append ? fieldOptionsMap.value[fieldCode] || [] : []
     const selectedOptions = append
       ? []
-      : await loadSelectedRelationOptions(field, cfg, incomingOptions)
+      : await loadSelectedRelationOptions(field, incomingOptions)
     const optionsData = append
       ? mergeOptions(fieldOptionsMap.value[fieldCode] || [], incomingOptions)
       : mergeOptions(mergeOptions(cachedSelectedOptions, selectedOptions), incomingOptions)

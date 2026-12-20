@@ -67,8 +67,6 @@ type DataGrantRepository interface {
 	ListEffectiveBySubjects(context.Context, int, []int, int, string, time.Time) ([]model.DataGrant, error)
 	ListByResourceForConfigDB(*gorm.DB, int) ([]model.DataGrant, error)
 	ListByPolicyForConfigDB(*gorm.DB, int) ([]model.DataGrant, error)
-	RoleExistsForConfig(*gorm.DB, int) (bool, error)
-	UserExistsForConfig(*gorm.DB, int) (bool, error)
 	FindActiveSubjectIDsForConfigDB(*gorm.DB, string, []int) ([]int, error)
 	CountByResourceForConfig(*gorm.DB, int) (int64, error)
 	CountByResourceOperationForConfig(*gorm.DB, int, string) (int64, error)
