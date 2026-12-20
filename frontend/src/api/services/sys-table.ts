@@ -138,7 +138,20 @@ export interface TableRelationUpdateReq extends TableRelationCreateReq {
   id: number
 }
 
+export interface FormLayout {
+  columns: 1 | 2 | 3
+  sections: { title: string; field_ids: number[] }[]
+  tabs: { relation_id: number; field_ids: number[] }[]
+}
+
+export interface FormWidthChange {
+  field_id: number
+  form_span?: number
+  detail_span?: number
+}
+
 export interface Table extends Basic {
+  form_layout?: FormLayout
   table_name: string
   table_code: string
   table_type: SysTableType
@@ -153,6 +166,7 @@ export interface Table extends Basic {
 }
 
 export interface RuntimeTableMetadata extends Basic {
+  form_layout?: FormLayout
   table_name: string
   table_code: string
   table_type: SysTableType
@@ -308,6 +322,13 @@ export const useTableApi = () => {
     })
   }
 
+  const saveFormLayout = async (table: Pick<Table, 'id' | 'table_name'>, layout: FormLayout, widths: FormWidthChange[]) =>
+    (await instance.put<ResponseData<BigInteger>>(`/admin/table/${table.id}`, {
+      id: table.id,
+      table_name: table.table_name,
+      layout_edit: { layout, widths },
+    })).data
+
   const deleteTable = async (id: number) => {
     return instance.delete<ResponseData<BigInteger>>(`/admin/table/${id}`).then((res) => {
       return res.data
@@ -443,6 +464,7 @@ export const useTableApi = () => {
     queryRuntimeTableByCode,
     createTable,
     updateTable,
+    saveFormLayout,
     deleteTable,
     initTable,
     syncTable,

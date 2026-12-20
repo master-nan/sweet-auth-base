@@ -28,6 +28,7 @@ const (
 
 // TableMetadata 是稳定的运行时投影，不包含View SQL、管理审计字段和物理DDL细节。
 type TableMetadata struct {
+	FormLayout       *model.FormLayout
 	ID               int
 	Code             string
 	Name             string
@@ -132,6 +133,7 @@ type RuntimeReader interface {
 
 func ProjectTable(source model.SysTable) TableMetadata {
 	result := TableMetadata{
+		FormLayout:       source.FormLayout,
 		ID:               source.Id,
 		Code:             source.TableCode,
 		Name:             source.TableName,

@@ -121,6 +121,7 @@ func TestMigrationStepsRegistersPlatformBaselineOrder(t *testing.T) {
 		"purge_historical_report_records",
 		"document_detail_tabs",
 		"document_field_scenes",
+		"table_form_layout",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("migration steps = %#v, want %#v", got, want)

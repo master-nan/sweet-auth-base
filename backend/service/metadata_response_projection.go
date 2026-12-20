@@ -110,6 +110,7 @@ func tableDetailResponse(data model.SysTable) response.SysTableDetailRes {
 	}
 	return response.SysTableDetailRes{
 		SysTableListRes: tableListResponse(data),
+		FormLayout:      data.FormLayout,
 		SQL:             data.SQL,
 		TableFields:     tableFieldListResponses(data.TableFields),
 		TableRelations:  relations,
@@ -194,7 +195,8 @@ func runtimeTableMetadataResponse(data platformmetadata.TableMetadata) response.
 		})
 	}
 	return response.RuntimeTableMetadataRes{
-		Id: data.ID, TableName: data.Name, TableCode: data.Code, TableType: data.TableType,
+		FormLayout: data.FormLayout,
+		Id:         data.ID, TableName: data.Name, TableCode: data.Code, TableType: data.TableType,
 		MasterDetailMode: data.MasterDetailMode, FormOpenMode: data.FormOpenMode,
 		DetailOpenMode: data.DetailOpenMode, TableFields: fields, TableRelations: relations,
 	}

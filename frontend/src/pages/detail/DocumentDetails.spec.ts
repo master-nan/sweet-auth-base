@@ -3,7 +3,7 @@ import { createPinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SysTableRelationType, SysTableFieldType, SysTableFieldInputType } from '@/types/enum'
-import type { TableRelation } from '@/api/services/sys-table'
+import type { FormLayout, TableRelation } from '@/api/services/sys-table'
 import DocumentDetails from './DocumentDetails.vue'
 
 const mocks = vi.hoisted(() => ({ rows: vi.fn(), schema: vi.fn() }))
@@ -71,13 +71,14 @@ const Tabs = defineComponent({
   emits: ['update:modelValue'],
   template: '<nav><slot /></nav>',
 })
-function render(readonly = false, masterId = 7) {
+function render(readonly = false, masterId = 7, layout?: FormLayout) {
   return mount(DocumentDetails, {
-    props: { relations: tabs, tableCode: 'orders', menuId: 44, masterId, readonly },
+    props: { relations: tabs, tableCode: 'orders', menuId: 44, masterId, readonly, layout },
     global: {
       plugins: [createPinia()],
       stubs: {
         QTabs: Tabs,
+        QBadge: true,
         QTab: { props: ['label'], template: '<span>{{ label }}</span>' },
         QMarkupTable: { template: '<div><table><slot /></table></div>' },
         QBtn: Button,
@@ -102,6 +103,25 @@ beforeEach(() => {
   )
 })
 describe('通用单据明细', () => {
+  it('详情只按布局调整页签和明细列的顺序，不放开隐藏列', async () => {
+    mocks.schema.mockResolvedValue({ success: true, data: { table_fields: [
+      field,
+      { ...field, id: 5, field_name: '内部价', field_code: 'internal', detail_visible: false },
+      { ...field, id: 6, field_name: '单价', field_code: 'price' },
+    ] } })
+    const wrapper = render(true, 7, {
+      columns: 2, sections: [{ title: '运单', field_ids: [] }],
+      tabs: [{ relation_id: 2, field_ids: [5, 6, 3] }],
+    })
+    await flushPromises()
+    const groups = wrapper.findAll('.document-section')
+    expect(groups.map(g => g.attributes('data-relation-id'))).toEqual(['2', '1'])
+    expect(groups[0]!.findAll('thead th').map(th => th.text())).toEqual(['#', '单价', '金额'])
+    expect((groups[0]!.element as HTMLElement).style.display).not.toBe('none')
+    expect((groups[1]!.element as HTMLElement).style.display).toBe('none')
+    wrapper.unmount()
+  })
+
   function mixedSchema() {
     const flag = (code: string, insert: boolean, update: boolean, detail?: boolean, extra = {}) => ({
       ...field, field_code: code, field_name: code, sequence: 1, is_list_show: false,

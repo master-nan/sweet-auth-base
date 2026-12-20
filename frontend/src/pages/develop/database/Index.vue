@@ -140,6 +140,8 @@
           </div>
 
           <div class="structure-actions">
+            <q-btn outline color="primary" icon="dashboard_customize" :label="t('studio.design')"
+              :disable="loading" @click="showDesigner = true" />
             <template v-if="activeMetaTab === 'fields'">
               <q-btn
                 outline
@@ -627,12 +629,23 @@
       </q-card>
     </q-dialog>
 
+    <form-designer
+      v-if="showDesigner && currentTable"
+      ref="designer"
+      :table-code="currentTable.table_code"
+      @close="showDesigner = false"
+      @saved="fetchFieldsByTableId(currentTable.id)"
+      @field="editDesignField"
+      @relation="openEditRelationDialog"
+      @add-relation="openAddRelationDialog"
+    />
+
     <dynamic-form-dialog
       v-model="showFieldFormDialog"
       :edit-data="currentEditField"
       :title="currentEditField?.id ? t('ui.editFields') : t('ui.addField')"
       :fields="fieldFormFields"
-      :table-code="currentTable?.table_code || ''"
+      :table-code="designFieldTable || currentTable?.table_code || ''"
       :submit-btn-text="currentEditField?.id ? t('ui.save') : t('ui.createRecord')"
       @submit="handleFieldFormSubmit"
     >
@@ -892,6 +905,7 @@ import DetailSectionNavigation from '@/components/Detail/DetailSectionNavigation
 import type { DetailSectionNavigationItem } from '@/components/Detail/types'
 import DynamicFormDialog from '@/components/FormDialog/DynamicFormDialog.vue'
 import FieldSceneSettings from './FieldSceneSettings.vue'
+import FormDesigner from './FormDesigner.vue'
 import { isDetailFieldVisible } from '@/utils/field-layout'
 import FormDialogShell from '@/components/FormDialog/FormDialogShell.vue'
 import { useLoadingStore } from '@/stores/loading'
@@ -974,6 +988,9 @@ const tableFields = ref<TableField[]>([])
 const showFormDialog = ref(false)
 const currentEditData = ref<Table | null>(null)
 const showFieldDialog = ref(false)
+const showDesigner = ref(false)
+const designer = ref<InstanceType<typeof FormDesigner>>()
+const designFieldTable = ref('')
 const currentTable = ref<Table | null>(null)
 const activeMetaTab = ref<StructureTab>('fields')
 const structureKeyword = ref('')
@@ -2351,13 +2368,22 @@ const refreshCurrentStructure = async () => {
 }
 
 const openAddFieldDialog = () => {
+  designFieldTable.value = ''
   currentEditField.value = null
   showFieldFormDialog.value = true
 }
 
 const openEditFieldDialog = (row: TableField) => {
+  designFieldTable.value = ''
   currentEditField.value = cloneDeep(row)
   showFieldFormDialog.value = true
+}
+
+async function editDesignField(field: TableField, tableCode: string) {
+  const result = await tableApi.queryTableFieldById(field.id)
+  if (!result.success || !result.data || !designer.value) return
+  openEditFieldDialog(result.data)
+  designFieldTable.value = tableCode
 }
 
 const fieldSceneOverrides = (field: Partial<TableField>) => ({
@@ -2419,7 +2445,7 @@ const handleFieldFormSubmit = async (formPayload: {
   if (formPayload.isEdit && formPayload.id) {
     const req: TableFieldUpdateReq = {
       id: formPayload.id,
-      table_id: currentTable.value.id,
+      table_id: currentEditField.value?.table_id || currentTable.value.id,
       field_name: formPayload.data.field_name,
       field_code: fieldCode,
       type: fieldType,
@@ -2456,6 +2482,7 @@ const handleFieldFormSubmit = async (formPayload: {
     if (result.success) {
       showFieldFormDialog.value = false
       await fetchFieldsByTableId(currentTable.value.id)
+      await designer.value?.refresh(formPayload.id)
     }
   } else {
     const req: TableFieldCreateReq = {
@@ -2711,6 +2738,7 @@ const handleRelationFormSubmit = async () => {
     if (result.success) {
       showRelationFormDialog.value = false
       await fetchRelationsByTableId(currentTable.value.id)
+      await designer.value?.refresh()
     }
   } else {
     const req: TableRelationCreateReq = {
@@ -2726,6 +2754,7 @@ const handleRelationFormSubmit = async () => {
     if (result.success) {
       showRelationFormDialog.value = false
       await fetchRelationsByTableId(currentTable.value.id)
+      await designer.value?.refresh()
     }
   }
 }

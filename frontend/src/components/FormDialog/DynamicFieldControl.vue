@@ -1,4 +1,9 @@
 <template>
+  <div v-if="externalCaption" class="row items-center q-gutter-x-xs text-caption q-mb-xs">
+    <span v-if="!field.is_null && !context.readonly" class="text-negative">*</span>
+    <span>{{ field.field_name }}</span>
+    <q-icon v-if="context.readonly" name="lock_outline" size="14px" />
+  </div>
   <linkage-config-editor
     v-if="context.role === 'linkage-config'"
     v-model="value"
@@ -231,7 +236,7 @@
   </q-select>
 
   <div v-else-if="context.controlType === 'boolean'" class="boolean-toggle-field">
-    <div v-if="!inline" class="boolean-toggle-field__label">{{ field.field_name }}</div>
+    <div v-if="!inline && !externalCaption" class="boolean-toggle-field__label">{{ field.field_name }}</div>
     <q-btn-toggle
       :aria-label="field.field_name"
       v-model="value"
@@ -363,11 +368,14 @@ export interface DynamicFieldControlContext {
 
 const props = defineProps<{
   inline?: boolean
+  separateLabel?: boolean
   field: TableField
   modelValue: any
   context: DynamicFieldControlContext
 }>()
-const inputCaption = computed(() => props.inline
+const externalCaption = computed(() => props.separateLabel && !props.context.organization &&
+  !['file', 'json-editor', 'array-input', 'key-value-editor', 'cascader', 'rich-text'].includes(props.context.controlType))
+const inputCaption = computed(() => props.inline || externalCaption.value
   ? { 'aria-label': props.field.field_name, hideBottomSpace: true, ...(props.context.hint ? { hint: props.context.hint } : {}) }
   : { label: props.field.field_name, hint: props.context.hint })
 

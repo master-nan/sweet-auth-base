@@ -12,7 +12,7 @@
 
   <detail-page-shell
     v-else
-    :class="{ 'record-detail-document': documentTabs.length }"
+    :class="{ 'record-detail-document': documentTabs.length && !table?.form_layout, 'designed-detail': table?.form_layout }"
     :title="pageTitle"
     :icon="sourceIcon"
     :loading="loading"
@@ -67,20 +67,20 @@
     />
 
     <template v-if="record">
-      <section class="detail-page-section">
-        <div class="detail-page-section__head" :class="{ 'document-master-heading': documentTabs.length }">
+      <section v-for="group in detailGroups" :key="group.key" class="detail-page-section">
+        <div class="detail-page-section__head" :class="{ 'document-master-heading': documentTabs.length || table?.form_layout }">
           <div>
-            <h3>{{ t('ui.basicInfo') }}</h3>
+            <h3>{{ group.title }}</h3>
           </div>
-          <q-btn v-if="documentTabs.length" flat dense round :icon="headerOpen ? 'expand_less' : 'expand_more'"
-            :aria-expanded="headerOpen" :aria-label="t('document.toggleHeader')" @click="headerOpen = !headerOpen">
+          <q-btn v-if="documentTabs.length || table?.form_layout" flat dense round :icon="collapsed.has(group.key) ? 'expand_more' : 'expand_less'"
+            :aria-expanded="!collapsed.has(group.key)" :aria-label="group.title" @click="collapsed.has(group.key) ? collapsed.delete(group.key) : collapsed.add(group.key)">
             <q-tooltip>{{ t('document.toggleHeader') }}</q-tooltip>
           </q-btn>
         </div>
 
-        <div v-show="headerOpen || !documentTabs.length" class="record-detail-field-grid">
+        <div v-show="!collapsed.has(group.key)" class="record-detail-field-grid">
           <article
-            v-for="field in compactFields"
+            v-for="field in group.fields"
             :key="field.key"
             class="record-detail-field"
             :class="{
@@ -141,7 +141,7 @@
         </q-list>
       </section>
 
-      <document-details v-if="documentTabs.length" :relations="documentTabs" :table-code="tableCode" :master-id="recordId" :menu-id="resolveDetailMenuId()" readonly />
+      <document-details v-if="documentTabs.length" :layout="table?.form_layout" :relations="documentTabs" :table-code="tableCode" :master-id="recordId" :menu-id="resolveDetailMenuId()" readonly />
       <section
         v-if="detailBottomButtons.length"
         class="detail-page-section record-detail-action-panel"
@@ -177,6 +177,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import DocumentDetails from './DocumentDetails.vue'
 import { documentRelations } from './document-lines'
+import { formSections } from '@/utils/form-layout'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
 import BaseContent from '@/components/BaseContent/BaseContent.vue'
@@ -270,7 +271,7 @@ const loadError = ref('')
 const record = ref<Record<string, any> | null>(null)
 const table = ref<RuntimeTableMetadata | null>(null)
 const documentTabs = computed(() => documentRelations(table.value?.table_relations))
-const headerOpen = ref(true)
+const collapsed = ref(new Set<string>())
 const tableFields = ref<TableField[]>([])
 const relationLookups = ref<Record<string, LookupMap>>({})
 const richTextHtmlMap = ref<Record<string, string>>({})
@@ -347,14 +348,21 @@ const displayFields = computed(() =>
   buildDisplayFields(record.value, tableFields.value, isAudit.value),
 )
 
-const compactFields = computed(() => displayFields.value.filter((field) => !isLongField(field)))
+const detailGroups = computed(() => {
+  const layout = table.value?.form_layout
+  const title = t('ui.basicInfo')
+  if (!layout) return [{ key: 'base', title, fields: displayFields.value.filter(f => !isLongField(f)) }]
+  const visible = new Map(displayFields.value.map(f => [f.key, f]))
+  return formSections(tableFields.value.filter(f => visible.has(f.field_code)), layout, title)
+    .map(g => ({ ...g, fields: g.fields.map(f => visible.get(f.field_code)!) }))
+})
 
 const longPanelTitle = computed(() =>
   isAudit.value ? t('ui.requestAndResponse') : t('ui.extension'),
 )
 
 const longSections = computed<LongSection[]>(() =>
-  displayFields.value
+  table.value?.form_layout ? [] : displayFields.value
     .filter((field) => isLongField(field))
     .map((field) => ({
       key: field.key,
@@ -797,7 +805,7 @@ function handleParamsSubmit(formPayload: { data: Record<string, any> }) {
 }
 
 async function loadDetail() {
-  headerOpen.value = true
+  collapsed.value.clear()
   if (!canLoadRecordDetail.value) return
   if (isOrganizationSyncBatch.value) return
   if (!recordId.value || !tableCode.value) {
@@ -979,6 +987,14 @@ watch(
 </script>
 
 <style scoped lang="scss">
+.designed-detail {
+  .detail-page-section__head h3 { border-inline-start: 3px solid var(--q-primary); padding-inline-start: 9px; }
+  .record-detail-field { background: transparent; border: 0; border-bottom: 1px solid var(--app-border); border-radius: 0; padding: 6px; }
+  .record-detail-field-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (min-width: 1200px) {
+    .record-detail-field-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+}
 .record-detail-document {
   --document-gutter: 20px;
   :deep(.detail-page-shell__content) {

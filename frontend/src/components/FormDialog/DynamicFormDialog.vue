@@ -54,7 +54,7 @@
 
       <!-- 表单内容 -->
       <q-form v-else ref="formRef" @submit="submitForm" @validation-error="revealInvalidField"
-        :class="fieldsHeading ? 'document-form' : 'q-gutter-md'">
+        :class="[fieldsHeading || layout ? 'document-form' : 'q-gutter-md', { 'has-layout': layout }]">
         <!-- 表单顶部按钮 -->
         <div v-if="!isReadonly && formTopButtons.length" class="row q-gutter-xs q-mb-sm">
           <q-btn
@@ -73,8 +73,8 @@
         </div>
 
         <!-- 表单字段 -->
-        <div v-else class="dynamic-form-sections" :class="{ 'is-simple': !isFieldMetadataForm }">
-          <div v-if="fieldsHeading" class="form-fields-heading">
+        <div v-else class="dynamic-form-sections" :class="{ 'is-simple': !isFieldMetadataForm && !layout }">
+          <div v-if="fieldsHeading && !layout" class="form-fields-heading">
             <h3><q-icon name="article" />{{ fieldsHeading }}</h3>
             <span v-if="!headerOpen" class="form-heading-summary">{{ headerSummary }}</span>
             <q-btn flat dense round type="button" :icon="headerOpen ? 'expand_less' : 'expand_more'"
@@ -84,24 +84,31 @@
           </div>
           <section
             v-for="group in displayFieldGroups"
-            v-show="!fieldsHeading || headerOpen"
+            v-show="layout || !fieldsHeading || headerOpen"
             :key="group.key"
+            :data-form-section="group.key"
             class="dynamic-form-section"
           >
-            <div v-if="isFieldMetadataForm" class="dynamic-form-section__head">
+            <div v-if="layout" class="layout-heading">
+              <strong>{{ group.title }}</strong>
+              <q-btn flat dense round type="button" :icon="collapsed.has(group.key) ? 'expand_more' : 'expand_less'"
+                :aria-expanded="!collapsed.has(group.key)" :aria-label="group.title"
+                @click="collapsed.has(group.key) ? collapsed.delete(group.key) : collapsed.add(group.key)" />
+            </div>
+            <div v-else-if="isFieldMetadataForm" class="dynamic-form-section__head">
               <div>
                 <div class="dynamic-form-section__title">{{ group.title }}</div>
                 <div class="dynamic-form-section__desc">{{ group.description }}</div>
               </div>
             </div>
 
-            <div class="row q-col-gutter-md">
+            <div v-show="!collapsed.has(group.key)" class="row q-col-gutter-md">
               <div
                 v-for="field in group.fields"
                 :key="field.field_code"
                 :class="getFieldColClass(field)"
               >
-                <dynamic-field-control v-model="formData[field.field_code]" v-bind="controlProps(field)" />
+                <dynamic-field-control v-model="formData[field.field_code]" :separate-label="!!layout" v-bind="controlProps(field)" />
               </div>
             </div>
           </section>
@@ -176,7 +183,8 @@ import { ref, computed, watch, onMounted, nextTick, type PropType } from 'vue'
 import { LocalStorage, QForm } from 'quasar'
 import { biLayoutSplit, biLayoutThreeColumns, biSquare } from '@quasar/extras/bootstrap-icons'
 
-import { type TableField } from '@/api/services/sys-table'
+import { type FormLayout, type TableField } from '@/api/services/sys-table'
+import { formSections } from '@/utils/form-layout'
 import { type MenuButton } from '@/api/services/sys-menu'
 import { SysMenuButtonPosition } from '@/types/enum'
 import { SysTableFieldType, SysTableFieldInputType } from '@/types/enum'
@@ -207,7 +215,7 @@ import {
   selectLikeInputTypes,
 } from '@/utils/field-metadata'
 import { menuButtonDisplayProps } from '@/utils/menu-button-display'
-import { fieldAccess, getFieldFormGridClass, type FieldScene, type FormColumnCount } from '@/utils/field-layout'
+import { fieldAccess, getFieldDetailSpan, getFieldFormGridClass, type FieldScene, type FormColumnCount } from '@/utils/field-layout'
 
 const { t } = useI18n({ useScope: 'global' })
 
@@ -225,6 +233,7 @@ type FieldGroup = {
 }
 
 const props = defineProps({
+  layout: Object as PropType<FormLayout | undefined>,
   fieldsHeading: String,
   adjustableColumns: Boolean,
   inlineRow: { type: Object as PropType<BaseEntity>, default: null },
@@ -311,10 +320,12 @@ const columnPreferenceKey = computed(() =>
     : '',
 )
 
-watch([show, columnPreferenceKey], ([open, key]) => {
+const collapsed = ref(new Set<string>())
+watch([show, columnPreferenceKey, () => props.layout], ([open, key, layout]) => {
   if (!open) return
+  collapsed.value.clear()
   const saved = key ? LocalStorage.getItem(key) : null
-  formColumns.value = saved === 1 || saved === 3 ? saved : 2
+  formColumns.value = saved === 1 || saved === 2 || saved === 3 ? saved : layout?.columns ?? 2
 }, { immediate: true })
 
 function selectFormColumns(count: FormColumnCount) {
@@ -323,7 +334,7 @@ function selectFormColumns(count: FormColumnCount) {
 }
 
 const access = (field: TableField) =>
-  fieldAccess(field, props.inlineScene ?? (isEdit.value ? 'update' : 'insert'), isReadonly.value)
+  fieldAccess(field, props.inlineScene ?? (props.layout && isReadonly.value ? 'detail' : isEdit.value ? 'update' : 'insert'), isReadonly.value)
 const currentRecordId = computed(() => Number(formData.value.id || props.editData?.id || 0))
 const formRef = ref<QForm>()
 const headerOpen = ref(true)
@@ -640,6 +651,7 @@ const makeFieldGroup = (
 
 const displayFieldGroups = computed<FieldGroup[]>(() => {
   const fields = displayFields.value
+  if (props.layout) return formSections(fields, props.layout, t('ui.basicInfo')).map(g => ({ ...g, description: '' }))
   if (!isFieldMetadataForm.value) {
     return [
       {
@@ -1621,6 +1633,11 @@ const preloadDictionaries = async () => {
 
 // 获取字段列宽类
 const getFieldColClass = (field: TableField) => {
+  if (props.layout && isReadonly.value) {
+    const span = getFieldDetailSpan(field)
+    if (span === 4) return 'col-12'
+    return span === 2 ? 'col-12 col-sm-6' : 'col-12 col-sm-6 col-md-3'
+  }
   if (isLinkageConfigField(field) || isDictCodeField(field)) {
     return 'col-12'
   }
@@ -1696,7 +1713,9 @@ function controlProps(field: TableField) {
 function revealInvalidField(component: unknown) {
   const field = component as { $el?: Element; focus?: () => void } | null
   const cell = field?.$el?.closest?.('[data-document-section]')
+  const section = field?.$el?.closest?.('[data-form-section]')?.getAttribute('data-form-section')
   if (cell) cell.dispatchEvent(new Event('document-invalid'))
+  else if (props.layout && section) collapsed.value.delete(section)
   else if (props.fieldsHeading) headerOpen.value = true
   else return
   void nextTick(() => field?.focus?.())
@@ -1844,6 +1863,27 @@ onMounted(() => {
 .dynamic-form-sections {
   display: grid;
   gap: 12px;
+}
+.has-layout .dynamic-form-sections {
+  padding: 12px;
+  background: var(--app-surface-muted);
+}
+.has-layout .dynamic-form-sections .dynamic-form-section {
+  min-width: 0;
+  padding: 0 16px 14px;
+  border-radius: 6px;
+}
+.layout-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  strong {
+    border-inline-start: 3px solid var(--q-primary);
+    padding-inline-start: 8px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
 }
 .form-fields-heading {
   display: flex;

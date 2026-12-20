@@ -546,6 +546,7 @@
     <dynamic-form-dialog
       v-model="showFormDialog"
       adjustable-columns
+      :layout="currentTable?.form_layout"
       :edit-data="currentEditData"
       :title="formDialogTitle"
       :fields="tableFields"
@@ -561,6 +562,7 @@
     <dynamic-form-dialog
       v-model="showDetailFormDialog"
       adjustable-columns
+      :layout="detailTable?.form_layout"
       :edit-data="detailEditData"
       :title="detailFormDialogTitle"
       :fields="detailTableFields"

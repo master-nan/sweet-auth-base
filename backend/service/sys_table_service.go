@@ -219,6 +219,9 @@ func newBaseTableFields(tableID int) []model.SysTableField {
 }
 
 func (s *SysTableService) UpdateTable(ctx context.Context, req request.TableUpdateReq) error {
+	if req.LayoutEdit != nil {
+		return s.updateFormLayout(ctx, req.Id, req.LayoutEdit)
+	}
 	if strings.TrimSpace(req.TableCode) != "" {
 		tableCode, err := normalizeDBIdentifier("表编码", req.TableCode)
 		if err != nil {

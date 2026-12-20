@@ -148,8 +148,26 @@ type SysRoleMenuButton struct {
 	ButtonId int `gorm:"primaryKey;autoIncrement:false" json:"button_id"`
 }
 
+// FormLayout 只引用元数据 ID；可见性、只读、占宽和合计仍由字段与关系定义。
+type FormLayout struct {
+	Columns  int           `json:"columns"`
+	Sections []FormSection `json:"sections"`
+	Tabs     []FormTab     `json:"tabs"`
+}
+
+type FormSection struct {
+	Title    string `json:"title"`
+	FieldIDs []int  `json:"field_ids"`
+}
+
+type FormTab struct {
+	RelationID int   `json:"relation_id"`
+	FieldIDs   []int `json:"field_ids"`
+}
+
 type SysTable struct {
 	Basic
+	FormLayout       *FormLayout              `gorm:"type:text;serializer:json;comment:表单分区与排列" json:"form_layout,omitempty"`
 	TableName        string                   `gorm:"size:128;comment:表名" json:"table_name"`
 	TableCode        string                   `gorm:"size:128;uniqueIndex:uni_table_code_index;comment:数据库中表名" json:"table_code"`
 	TableType        enum.SysTableType        `gorm:"type:smallint;default:1;comment:表类型" json:"table_type"`

@@ -127,7 +127,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useGeneralizationApi } from '@/api/services/generalization'
-import { useTableApi, type TableField, type TableRelation } from '@/api/services/sys-table'
+import { useTableApi, type FormLayout, type TableField, type TableRelation } from '@/api/services/sys-table'
 import DynamicFormDialog from '@/components/FormDialog/DynamicFormDialog.vue'
 import { useUserStore } from '@/stores/user'
 import { useDictStore } from '@/stores/dict'
@@ -139,6 +139,7 @@ import { fieldAccess, type FieldScene } from '@/utils/field-layout'
 import { buildColumnFormat, hydrateRelationLookups, type LookupMap } from '@/utils/column-format'
 import {
   documentRelations,
+  documentFields,
   documentTotals,
   draftLines,
   lineChanges,
@@ -146,6 +147,7 @@ import {
 } from './document-lines'
 
 const props = defineProps<{
+  layout?: FormLayout | undefined
   relations: TableRelation[]
   tableCode: string
   masterId: number
@@ -158,7 +160,7 @@ const user = useUserStore(),
   api = useGeneralizationApi(),
   meta = useTableApi()
 const tabs = computed(() =>
-  documentRelations(props.relations).flatMap((relation) => {
+  documentRelations(props.relations, props.layout).flatMap((relation) => {
     const code = relation.related_table_code || ''
     const menu = findMenuByTableCode(user.menus, code)
     const can = (action: string) => hasButtonActionCapability(menu?.menu_buttons || [], action)
@@ -220,16 +222,10 @@ watch(
             (records && (!records.success || !Array.isArray(records.data)))
           )
             throw new Error(records?.message || schema.message || t('document.failed'))
-          const fields = schema.data.table_fields
-            .filter(
-              (f) =>
-                f.field_code !== item.relation.foreign_key &&
-                !f.system_managed &&
-                !f.is_primary_key &&
-                ((!props.readonly && item.create && fieldAccess(f, 'insert') !== 'hidden') ||
-                  ((id || props.readonly) && fieldAccess(f, persistedScene(item)) !== 'hidden')),
-            )
-            .sort((a, b) => a.sequence - b.sequence)
+          const scenes: FieldScene[] = []
+          if (!props.readonly && item.create) scenes.push('insert')
+          if (id || props.readonly) scenes.push(persistedScene(item))
+          const fields = documentFields(schema.data.table_fields, item.relation, scenes, props.layout)
           const rows = records?.data || []
           const dicts = [...new Set(fields.map((f) => f.dict_code).filter(Boolean))]
           if (dicts.length) await dict.loadDicts(dicts)

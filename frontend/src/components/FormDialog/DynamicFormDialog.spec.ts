@@ -273,6 +273,34 @@ describe('DynamicFormDialog', () => {
     expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ data: { code: 'WB-001' } })
   })
 
+  it('applies sections after field visibility and uses the original detail widths', async () => {
+    const code = makeField('waybill_no', {}, {
+      id: 11, field_name: '运单号', field_type: SysTableFieldType.VARCHAR,
+      input_type: SysTableFieldInputType.INPUT, detail_span: 4, detail_visible: true,
+    })
+    const item = { ...code, id: 12, field_name: '客户名称', field_code: 'customer', detail_visible: false }
+    const onlyDetail = { ...code, id: 13, field_name: '状态', field_code: 'status', is_insert_show: false, is_update_show: false }
+    const wrapper = await mountDialog(code)
+    await wrapper.setProps({
+      fields: [code, item, onlyDetail],
+      layout: { columns: 3, tabs: [], sections: [
+        { title: '客户信息', field_ids: [12] }, { title: '运单信息', field_ids: [11, 13] },
+      ] },
+    })
+    const titles = () => wrapper.findAll('.layout-heading strong').map(h => h.text())
+    expect(titles()).toEqual(['客户信息', '运单信息'])
+    expect(wrapper.findAll('.col-sm-4')).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('状态')
+    await wrapper.get('button[aria-label="客户信息"]').trigger('click')
+    expect(wrapper.get<HTMLElement>('[data-form-section="0"] .row').element.style.display).toBe('none')
+    expect(wrapper.get<HTMLElement>('[data-form-section="1"] .row').element.style.display).not.toBe('none')
+    await wrapper.setProps({ readonly: true, editData: { id: 7 } })
+    expect(titles()).toEqual(['运单信息'])
+    expect(wrapper.text()).toContain('状态')
+    expect(wrapper.get('.dynamic-form-section .row > div').classes()).toEqual(['col-12'])
+    wrapper.unmount()
+  })
+
   it('shares a table preference across create and edit, but not other tables or readonly views', async () => {
     const field = makeField('client', {}, {
       field_type: SysTableFieldType.VARCHAR, input_type: SysTableFieldInputType.INPUT,

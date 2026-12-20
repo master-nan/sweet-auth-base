@@ -7,6 +7,7 @@ package request
 
 import (
 	"backend/enum"
+	"backend/model"
 )
 
 type TableCreateReq struct {
@@ -20,7 +21,19 @@ type TableCreateReq struct {
 	SQL              string                   `json:"sql"`
 }
 
+type FormWidthChange struct {
+	FieldID    int    `json:"field_id"`
+	FormSpan   *uint8 `json:"form_span,omitempty"`
+	DetailSpan *uint8 `json:"detail_span,omitempty"`
+}
+
+type FormLayoutEdit struct {
+	Layout model.FormLayout  `json:"layout"`
+	Widths []FormWidthChange `json:"widths"`
+}
+
 type TableUpdateReq struct {
+	LayoutEdit       *FormLayoutEdit          `json:"layout_edit,omitempty" mapstructure:"-"`
 	Id               int                      `json:"id" binding:"required"`
 	TableName        string                   `json:"table_name" binding:"required"`
 	TableCode        string                   `json:"table_code"`

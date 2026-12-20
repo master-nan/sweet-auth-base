@@ -1,6 +1,9 @@
 package response
 
-import "backend/enum"
+import (
+	"backend/enum"
+	"backend/model"
+)
 
 type SysTableFieldListRes struct {
 	BasicRes
@@ -83,6 +86,7 @@ type SysTableListRes struct {
 
 type SysTableDetailRes struct {
 	SysTableListRes
+	FormLayout     *model.FormLayout      `json:"form_layout,omitempty"`
 	SQL            string                 `json:"sql"`
 	TableFields    []SysTableFieldListRes `json:"table_fields"`
 	TableRelations []SysTableRelationRes  `json:"table_relations"`
@@ -92,6 +96,7 @@ type SysTableDetailRes struct {
 // RuntimeTableMetadataRes 是动态页面和其他运行时消费者使用的安全读模型，
 // 不包含DDL SQL、索引、审计事实和内部标签。
 type RuntimeTableMetadataRes struct {
+	FormLayout       *model.FormLayout         `json:"form_layout,omitempty"`
 	Id               int                       `json:"id"`
 	TableName        string                    `json:"table_name"`
 	TableCode        string                    `json:"table_code"`

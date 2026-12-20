@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import type { RuntimeTableMetadata, TableField, TableRelation } from '@/api/services/sys-table'
+import { SysTableRelationType } from '@/types/enum'
+import { fieldAccess } from '@/utils/field-layout'
+import { formSections } from '@/utils/form-layout'
+import { documentFields, documentRelations } from '@/pages/detail/document-lines'
+import { moveItem, placeField, reconcileLayout, type ChildSchemas } from './form-design'
+
+function field(id: number, field_code: string, settings: Partial<TableField> = {}) {
+  return {
+    id,
+    field_code,
+    sequence: id,
+    is_insert_show: true,
+    is_update_show: true,
+    detail_visible: true,
+    ...settings,
+  } as TableField
+}
+
+function fixture() {
+  const listOnly = field(4, 'list_only', {
+    is_insert_show: false,
+    is_update_show: false,
+    detail_visible: false,
+    is_list_show: true,
+  })
+  const table_relations = ['货物明细', '收入明细', '费用明细'].map((document_tab, i) => ({
+    id: i + 11,
+    relation_type: SysTableRelationType.ONE_TO_MANY,
+    document_tab,
+    foreign_key: 'waybill_id',
+  })) as TableRelation[]
+  const table = {
+    table_fields: [
+      field(1, 'waybill_no', { is_update_readonly: true }),
+      field(2, 'company_id'),
+      field(3, 'customer_name', { is_insert_show: false }),
+      listOnly,
+    ],
+    table_relations,
+  } as RuntimeTableMetadata
+  const children: ChildSchemas = Object.fromEntries(
+    table_relations.map(({ id }) => [
+      id,
+      {
+        table_fields: [
+          field(5, 'waybill_id'),
+          field(6, 'id', { is_primary_key: true }),
+          field(7, 'pieces', { is_update_readonly: true }),
+          field(8, 'goods_name', { is_update_show: false }),
+          field(9, 'specification', { is_insert_show: false, detail_visible: false }),
+          listOnly,
+        ],
+      } as RuntimeTableMetadata,
+    ]),
+  )
+  return { table, children }
+}
+
+describe('分区单据布局', () => {
+  it('保存顺序引用，场景和权限仍取自原字段、关系', () => {
+    const { table, children } = fixture()
+    const { layout } = reconcileLayout(table, children, '基本信息')
+    layout.sections.push({ title: '客户信息', field_ids: [] })
+    placeField(layout, 3, 1)
+    placeField(layout, 2, 0, 1)
+    expect(layout.sections.map((s) => s.field_ids)).toEqual([[2, 1], [3]])
+    const insert = table.table_fields.filter((f) => fieldAccess(f, 'insert') !== 'hidden')
+    expect(formSections(insert, layout, '').map((g) => g.title)).toEqual(['基本信息'])
+    expect(fieldAccess(formSections(insert, layout, '')[0]!.fields[1]!, 'update')).toBe('readonly')
+    moveItem(layout.tabs, 1, 0)
+    const tabs = documentRelations(table.table_relations, layout)
+    expect(tabs.map((t) => t.document_tab)).toEqual(['收入明细', '货物明细', '费用明细'])
+    const goods = tabs[1]!
+    const fields = children[goods.id]!.table_fields
+    moveItem(layout.tabs[1]!.field_ids, 2, 0)
+    expect(documentFields(fields, goods, ['insert'], layout).map((f) => f.id)).toEqual([7, 8])
+    expect(documentFields(fields, goods, ['update'], layout).map((f) => f.id)).toEqual([9, 7])
+    expect(documentFields(fields, goods, ['detail'], layout).map((f) => f.id)).toEqual([7, 8])
+  })
+
+  it('重开旧草稿时移除失效引用，保留新加字段和新关联', () => {
+    const { table, children } = fixture()
+    const next = reconcileLayout(table, children, '基本信息', {
+      layout: {
+        columns: 3,
+        sections: [{ title: '运单', field_ids: [3, 3, 101, 4] }],
+        tabs: [
+          { relation_id: 99, field_ids: [] },
+          { relation_id: 13, field_ids: [8, 8, 4, 5] },
+        ],
+      },
+      widths: [
+        { field_id: 101, form_span: 1 },
+        { field_id: 2, detail_span: 4 },
+      ],
+    })
+    expect(next.layout.sections[0]!.field_ids).toEqual([3, 1, 2])
+    expect(next.layout.tabs.map((t) => t.relation_id)).toEqual([13, 11, 12])
+    expect(next.layout.tabs[0]!.field_ids).toEqual([8, 7, 9])
+    expect(next.widths).toEqual([{ field_id: 2, detail_span: 4 }])
+    expect(
+      reconcileLayout({ ...table, form_layout: next.layout }, children, '基本信息').layout,
+    ).toEqual(next.layout)
+  })
+})

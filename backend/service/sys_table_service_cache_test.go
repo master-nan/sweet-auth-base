@@ -159,7 +159,7 @@ func newSysTableCacheTestService(db *gorm.DB) (*SysTableService, *cache.SysTable
 	)
 	return NewSysTableService(
 		tableRepo,
-		nil,
+		impl.NewSysTableFieldRepositoryImpl(primaryDB),
 		nil,
 		nil,
 		nil,

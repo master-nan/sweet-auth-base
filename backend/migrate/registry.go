@@ -59,6 +59,7 @@ func migrationSteps() []migrationStep {
 		purgeHistoricalReportRecords,
 		addDocumentTabFields,
 		addDocumentFieldScenes,
+		addTableFormLayout,
 	}
 	definitions := migrationstate.Catalog()
 	if len(definitions) != len(runners) {
@@ -75,6 +76,14 @@ func migrationSteps() []migrationStep {
 		})
 	}
 	return steps
+}
+
+func addTableFormLayout(db *gorm.DB) error {
+	m := db.Migrator()
+	if m.HasColumn(&model.SysTable{}, "FormLayout") {
+		return nil
+	}
+	return m.AddColumn(&model.SysTable{}, "FormLayout")
 }
 
 func addDocumentTabFields(db *gorm.DB) error {

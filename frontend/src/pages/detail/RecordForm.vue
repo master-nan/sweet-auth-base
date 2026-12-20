@@ -5,6 +5,7 @@
       v-model="formVisible"
       embedded
       adjustable-columns
+      :layout="table?.form_layout"
       :edit-data="editData"
       :title="pageTitle"
       :fields="tableFields"
@@ -17,6 +18,7 @@
       <template v-if="hasDetails" #custom-fields>
         <document-details
           ref="detailEditor"
+          :layout="table?.form_layout"
           :relations="table?.table_relations || []"
           :table-code="tableCode"
           :master-id="mode === 'edit' ? recordId : 0"

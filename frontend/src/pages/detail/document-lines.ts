@@ -2,17 +2,45 @@ import cloneDeep from 'lodash/cloneDeep'
 import isEqual from 'lodash/isEqual'
 import Decimal from 'decimal.js'
 import type { DocumentChanges } from '@/api/services/generalization'
-import type { DocumentTabSettings, TableRelation } from '@/api/services/sys-table'
+import type {
+  DocumentTabSettings,
+  FormLayout,
+  TableField,
+  TableRelation,
+} from '@/api/services/sys-table'
+import { fieldAccess, type FieldScene } from '@/utils/field-layout'
+import { inLayoutOrder } from '@/utils/form-layout'
 import { SysTableRelationType } from '@/types/enum'
 
 const Exact = Decimal.clone({ precision: 100 })
 type Data = Record<string, any>
 export type DocumentLine = { key: string; data: Data }
 export type LineDraft = { lines: DocumentLine[]; originals: Record<number, Data> }
-export const documentRelations = (relations: TableRelation[] = []) =>
-  relations
-    .filter((r) => r.relation_type === SysTableRelationType.ONE_TO_MANY && r.document_tab?.trim())
-    .sort((a, b) => a.id - b.id)
+export const documentRelations = (relations: TableRelation[] = [], layout?: FormLayout) =>
+  inLayoutOrder(
+    relations
+      .filter((r) => r.relation_type === SysTableRelationType.ONE_TO_MANY && r.document_tab?.trim())
+      .sort((a, b) => a.id - b.id),
+    layout?.tabs?.map((t) => t.relation_id),
+  )
+
+export function documentFields(
+  fields: TableField[],
+  relation: TableRelation,
+  scenes: FieldScene[],
+  layout?: FormLayout,
+) {
+  const visible = fields
+    .filter(
+      (f) =>
+        f.field_code !== relation.foreign_key &&
+        !f.system_managed &&
+        !f.is_primary_key &&
+        scenes.some((s) => fieldAccess(f, s) !== 'hidden'),
+    )
+    .sort((a, b) => a.sequence - b.sequence)
+  return inLayoutOrder(visible, layout?.tabs?.find((t) => t.relation_id === relation.id)?.field_ids)
+}
 
 export function draftLines(records: Data[]): LineDraft {
   return {
