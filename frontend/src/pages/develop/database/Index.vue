@@ -637,6 +637,7 @@
       :tables="centerTables"
       :busy="catalogBusy || isButtonDisabled(manageButton)"
       :can-publish="!!publishButton && !isButtonDisabled(publishButton)"
+      :can-import="line_buttons.some(b => b.event_action === 'update' && !b.is_disabled)"
       @close="showCenter = false"
       @structure="openStructure"
       @design="openDesign"

@@ -56,6 +56,18 @@ func (t *TableController) GetTableByID(ctx *gin.Context) {
 		_ = ctx.Error(err)
 		return
 	}
+	if ctx.Query("view") == "design-package" {
+		if !t.allowDesignTransfer(ctx) {
+			return
+		}
+		pkg, err := t.sysTableService.ExportDesign(ctx.Request.Context(), id)
+		if err != nil {
+			_ = ctx.Error(err)
+			return
+		}
+		resp.SetData(pkg)
+		return
+	}
 	data, err := t.sysTableService.GetTableByIdResponse(id)
 	if err != nil {
 		_ = ctx.Error(err)
@@ -251,11 +263,40 @@ func (t *TableController) UpdateTable(ctx *gin.Context) {
 		_ = ctx.Error(myerrors.ErrPermissionDenied)
 		return
 	}
+	if data.Id != id {
+		_ = ctx.Error(myerrors.ErrParamInvalid)
+		return
+	}
+	if data.LayoutEdit != nil && data.LayoutEdit.Transfer != nil {
+		if !t.allowDesignTransfer(ctx) {
+			return
+		}
+		result, err := t.sysTableService.ImportDesign(ctx.Request.Context(), id, *data.LayoutEdit.Transfer)
+		if err != nil {
+			_ = ctx.Error(err)
+			return
+		}
+		resp.SetData(result)
+		return
+	}
 	err = t.sysTableService.UpdateTable(ctx.Request.Context(), data)
 	if err != nil {
 		_ = ctx.Error(err)
 		return
 	}
+}
+
+func (t *TableController) allowDesignTransfer(ctx *gin.Context) bool {
+	user := ctx.MustGet("user").(model.SysUser)
+	allowed, err := t.sysMenuService.HasUserMenuButtonActionByMenuName(user.Id, "develop_database", "field_manager")
+	if err != nil {
+		_ = ctx.Error(err)
+		return false
+	}
+	if !allowed {
+		_ = ctx.Error(myerrors.ErrPermissionDenied)
+	}
+	return allowed
 }
 
 // DeleteTableById 根据ID删除表

@@ -186,6 +186,25 @@ export interface FormWidthChange {
   detail_span?: number
 }
 
+export interface DesignPackage {
+  format: 'sweet.design/1'
+  table_code: string
+  fields: { code: string }[] | null
+  relations: { table_code: string; document_tab: string; fields: { code: string }[] | null }[] | null
+  widths: Record<string, { form_span: number; detail_span: number }>
+  layout: FormLayout | null
+}
+
+export type DesignArea = 'list' | 'form' | 'tabs' | 'widths' | 'rules'
+
+export interface DesignReview {
+  labels: Record<string, string>
+  backup: DesignPackage
+  revision: string
+  changes: DesignArea[]
+  applied: boolean
+}
+
 export interface Table extends Basic {
   form_layout?: FormLayout
   table_name: string
@@ -365,6 +384,21 @@ export const useTableApi = () => {
       layout_edit: { layout, widths },
     })).data
 
+  const exportDesign = async (id: number) =>
+    (await instance.get<ResponseData<DesignPackage>>(
+      `/admin/table/id/${id}?view=design-package`, localLoadingRequestConfig,
+    )).data.data
+
+  const importDesign = async (
+    table: Pick<Table, 'id' | 'table_name'>,
+    data: DesignPackage,
+    revision?: string,
+  ) => (await instance.put<ResponseData<DesignReview>>(`/admin/table/${table.id}`, {
+    id: table.id,
+    table_name: table.table_name,
+    layout_edit: { transfer: { mode: revision ? 'apply' : 'check', package: data, revision } },
+  }, localLoadingRequestConfig)).data.data
+
   const deleteTable = async (id: number) => {
     return instance.delete<ResponseData<BigInteger>>(`/admin/table/${id}`).then((res) => {
       return res.data
@@ -501,6 +535,8 @@ export const useTableApi = () => {
     createTable,
     updateTable,
     saveFormLayout,
+    exportDesign,
+    importDesign,
     deleteTable,
     initTable,
     syncTable,

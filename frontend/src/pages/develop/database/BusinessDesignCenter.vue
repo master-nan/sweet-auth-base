@@ -85,6 +85,15 @@
                     :disable="busy"
                     @click="entry.open(p.row)"
                   />
+                  <q-btn
+                    flat
+                    dense
+                    no-caps
+                    icon="inventory_2"
+                    :label="t('transfer.title')"
+                    :disable="busy"
+                    @click="selected = p.row"
+                  />
                 </div>
               </q-td>
             </template>
@@ -93,6 +102,12 @@
       </div>
     </q-card>
   </q-dialog>
+  <design-transfer
+    v-if="selected"
+    :table="selected"
+    :can-import="canImport"
+    @close="selected = null"
+  />
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
@@ -100,8 +115,15 @@ import type { QTableProps } from 'quasar'
 import { useI18n } from 'vue-i18n'
 import type { Table } from '@/api/services/sys-table'
 import type { DesignerMode } from './form-design'
+import DesignTransfer from './DesignTransfer.vue'
+const selected = ref<Table | null>(null)
 type Item = Table & { directory: string; is_published?: boolean }
-const props = defineProps<{ tables: Item[]; busy: boolean; canPublish: boolean }>()
+const props = defineProps<{
+  tables: Item[]
+  busy: boolean
+  canPublish: boolean
+  canImport: boolean
+}>()
 const emit = defineEmits<{
   close: []
   structure: [row: Table, tab: 'fields' | 'relations']

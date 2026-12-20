@@ -8,6 +8,7 @@ package request
 import (
 	"backend/enum"
 	"backend/model"
+	"encoding/json"
 )
 
 type TableCreateReq struct {
@@ -28,8 +29,15 @@ type FormWidthChange struct {
 }
 
 type FormLayoutEdit struct {
-	Layout model.FormLayout  `json:"layout"`
-	Widths []FormWidthChange `json:"widths"`
+	Transfer *DesignTransfer   `json:"transfer,omitempty"`
+	Layout   model.FormLayout  `json:"layout"`
+	Widths   []FormWidthChange `json:"widths"`
+}
+
+type DesignTransfer struct {
+	Mode     string          `json:"mode"`
+	Package  json.RawMessage `json:"package"`
+	Revision string          `json:"revision,omitempty"`
 }
 
 type TableUpdateReq struct {

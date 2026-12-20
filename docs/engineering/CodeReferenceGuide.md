@@ -8956,6 +8956,8 @@
 | [ListDesigner.vue](../../frontend/src/pages/develop/database/ListDesigner.vue) | 操作列顺序、默认可见性、标题和样式。只生成样例数据，变更由父组件统一提交。 |
 | [list-view.ts](../../frontend/src/pages/develop/generalization/list-view.ts)、[ListTotals.vue](../../frontend/src/pages/develop/generalization/ListTotals.vue) | 设计和运行共用列定义、默认可见列和本页合计；运行页额外注入字典及关联格式化。默认 CSV 导出仅选取当前可见业务列。 |
 | [form_layout.go](../../backend/service/form_layout.go) | `validateListView` 按当前表的运行时字段校验列、宽度、对齐和汇总类型。沿用 `layout_edit` 在事务内写入 `sys_table.form_layout`，旧请求省略列表时保留原设置。 |
+| [DesignTransfer.vue](../../frontend/src/pages/develop/database/DesignTransfer.vue)、[design-transfer.ts](../../frontend/src/pages/develop/database/design-transfer.ts) | 选择文件、发起预检、展示目标端中文差异、备份和确认。操作见[设计配置包迁移](../user-guide/LowCodeManual.md#25-设计配置包迁移)。 |
+| [design_package.go](../../backend/service/design_package.go) | `GET /admin/table/id/:id?view=design-package` 导出，`PUT /admin/table/:id` 的 `layout_edit.transfer` 处理 check / apply。清单按字段编码、子表编码及关联键排序，布局数字引用为包内从 1 开始的序号，0 表示未指定。应用时锁定元数据、重算目标与文件的版本摘要、复用布局校验，事务内只写布局和占宽。 |
 
 - **文件职责：** 数据库的主页面，组织查询、列表、业务操作和页面状态。
 - **何时使用：** 修改用户实际操作流程时使用，优先复用现有 Table、Detail、Form 和权限组件。
