@@ -260,7 +260,7 @@ func openSysTableRelationPostgreSQL(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open isolated schema: %v", err)
 	}
-	if err := db.AutoMigrate(&model.SysTable{}, &model.SysTableField{}, &model.SysTableRelation{}, &model.SysTableIndex{}, &model.SysTableIndexField{}); err != nil {
+	if err := db.AutoMigrate(&model.SysTable{}, &model.SysTableField{}, &model.SysTableRelation{}, &model.SysTableIndex{}, &model.SysTableIndexField{}, &model.SysDesignVersion{}); err != nil {
 		t.Fatalf("migrate metadata: %v", err)
 	}
 	return db

@@ -56,6 +56,30 @@ func (t *TableController) GetTableByID(ctx *gin.Context) {
 		_ = ctx.Error(err)
 		return
 	}
+	if ctx.Query("view") == "design-versions" {
+		if !t.allowDesignTransfer(ctx, "versions", false) {
+			return
+		}
+		before, e1 := strconv.Atoi(ctx.DefaultQuery("before", "0"))
+		from, e2 := strconv.Atoi(ctx.DefaultQuery("from", "0"))
+		to, e3 := strconv.Atoi(ctx.DefaultQuery("to", "0"))
+		if e1 != nil || e2 != nil || e3 != nil || to < 0 || from < 0 || before < 0 || id <= 0 {
+			_ = ctx.Error(myerrors.ErrParamInvalid)
+			return
+		}
+		var result any
+		if to > 0 {
+			result, err = t.sysTableService.CompareDesignVersions(ctx.Request.Context(), id, from, to)
+		} else {
+			result, err = t.sysTableService.DesignVersions(ctx.Request.Context(), id, before)
+		}
+		if err != nil {
+			_ = ctx.Error(err)
+			return
+		}
+		resp.SetData(result)
+		return
+	}
 	if ctx.Query("view") == "module-readiness" {
 		if !t.allowDesignTransfer(ctx, "module", false) {
 			return
@@ -306,6 +330,22 @@ func (t *TableController) UpdateTable(ctx *gin.Context) {
 		_ = ctx.Error(myerrors.ErrParamInvalid)
 		return
 	}
+	if data.LayoutEdit != nil && data.LayoutEdit.Version != nil {
+		edit := *data.LayoutEdit.Version
+		if data.LayoutEdit.Transfer != nil {
+			_ = ctx.Error(myerrors.ErrParamInvalid)
+			return
+		}
+		if !t.allowDesignTransfer(ctx, "versions", edit.Mode == "restore") {
+			return
+		}
+		if err = t.sysTableService.SaveDesignVersion(ctx.Request.Context(), id, edit); err != nil {
+			_ = ctx.Error(err)
+			return
+		}
+		resp.SetData(true)
+		return
+	}
 	if data.LayoutEdit != nil && data.LayoutEdit.Transfer != nil {
 		if !t.allowDesignTransfer(ctx, data.LayoutEdit.Transfer.Scope, true) {
 			return
@@ -328,6 +368,12 @@ func (t *TableController) UpdateTable(ctx *gin.Context) {
 func (t *TableController) allowDesignTransfer(ctx *gin.Context, scope string, write bool) bool {
 	user := ctx.MustGet("user").(model.SysUser)
 	required := map[string][]string{"develop_database": {"field_manager"}}
+	if scope == "versions" {
+		required["develop_database"] = append(required["develop_database"], "query_field", "query_relation")
+		if write {
+			required["develop_database"] = append(required["develop_database"], "update_field", "update_relation")
+		}
+	}
 	if scope == "module" || scope == "install" {
 		required["develop_database"] = append(required["develop_database"], "query_field", "query_relation")
 		required["system_menu"] = []string{"query", "query_button"}

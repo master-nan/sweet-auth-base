@@ -502,31 +502,39 @@ func (s *SysTableService) ImportDesign(ctx context.Context, id int, transfer req
 		if len(review.Changes) == 0 {
 			return nil
 		}
-		var value any
-		if layout != nil {
-			encoded, err := json.Marshal(layout)
-			if err != nil {
+		ids := []int{id}
+		for child := range plan.refresh {
+			if child != id {
+				ids = append(ids, child)
+			}
+		}
+		return s.trackDesign(tx, ids, "import", 0, func() error {
+			var value any
+			if layout != nil {
+				encoded, err := json.Marshal(layout)
+				if err != nil {
+					return err
+				}
+				value = string(encoded)
+			}
+			if err = s.sysTableRepo.Update(tx, map[string]any{"form_layout": value}, id); err != nil {
 				return err
 			}
-			value = string(encoded)
-		}
-		if err = s.sysTableRepo.Update(tx, map[string]any{"form_layout": value}, id); err != nil {
-			return err
-		}
-		for i, f := range pkg.Fields {
-			w, ok := pkg.Widths[f.Code]
-			if !ok || w == review.Backup.Widths[f.Code] {
-				continue
+			for i, f := range pkg.Fields {
+				w, ok := pkg.Widths[f.Code]
+				if !ok || w == review.Backup.Widths[f.Code] {
+					continue
+				}
+				if err = s.sysTableFieldRepo.Update(tx, map[string]any{"form_span": w.Form, "detail_span": w.Detail}, d.fieldIDs[i]); err != nil {
+					return err
+				}
 			}
-			if err = s.sysTableFieldRepo.Update(tx, map[string]any{"form_span": w.Form, "detail_span": w.Detail}, d.fieldIDs[i]); err != nil {
+			if err := plan.apply(tx); err != nil {
 				return err
 			}
-		}
-		if err := plan.apply(tx); err != nil {
-			return err
-		}
-		review.Applied = true
-		return nil
+			review.Applied = true
+			return nil
+		})
 	})
 	if err != nil {
 		return DesignReview{}, err

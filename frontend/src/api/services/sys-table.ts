@@ -246,6 +246,25 @@ export interface ModuleManifest {
 
 export type ModuleAccessStatus = 'ok' | 'denied' | 'disabled' | 'missing' | 'unconfigured' | 'unavailable' | 'viaUpdate'
 export type ModuleAction = 'query' | 'detail' | 'create' | 'update' | 'delete'
+export interface DesignVersion {
+  number: number
+  reason: string
+  note: string
+  source: number
+  createName?: string | null
+  gmt_create: string
+}
+export interface DesignVersionPage {
+  versions: DesignVersion[]
+  active: number
+  more: boolean
+}
+export interface VersionComparison {
+  compatible: boolean
+  revision: string
+  changes: { area: string; object: string; key: string; before: string; after: string }[]
+}
+
 export interface ModuleAccess {
   table_code: string
   table_name: string
@@ -455,6 +474,23 @@ export const useTableApi = () => {
       `/admin/table/id/${id}?view=design-package&scope=install`, localLoadingRequestConfig,
     )).data.data
 
+  const designVersions = async (id: number, before = 0) =>
+    (await instance.get<ResponseData<DesignVersionPage>>(
+      `/admin/table/id/${id}?view=design-versions&before=${before}`, localLoadingRequestConfig,
+    )).data.data
+
+  const compareDesignVersions = async (id: number, from: number, to: number) =>
+    (await instance.get<ResponseData<VersionComparison>>(
+      `/admin/table/id/${id}?view=design-versions&from=${from}&to=${to}`, localLoadingRequestConfig,
+    )).data.data
+
+  const saveDesignVersion = async (
+    table: Pick<Table, 'id' | 'table_name'>,
+    version: { mode: 'manual'; note: string } | { mode: 'restore'; number: number; revision: string },
+  ) => (await instance.put<ResponseData<boolean>>(`/admin/table/${table.id}`, {
+    id: table.id, table_name: table.table_name, layout_edit: { version },
+  }, localLoadingRequestConfig)).data.data
+
   const moduleReadiness = async (id: number) =>
     (await instance.get<ResponseData<ModuleAccess[]>>(
       `/admin/table/id/${id}?view=module-readiness`, localLoadingRequestConfig,
@@ -623,6 +659,9 @@ export const useTableApi = () => {
     exportInstallation,
     installModule,
     moduleReadiness,
+    designVersions,
+    compareDesignVersions,
+    saveDesignVersion,
     importDesign,
     deleteTable,
     initTable,

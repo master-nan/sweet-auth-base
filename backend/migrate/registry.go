@@ -60,6 +60,7 @@ func migrationSteps() []migrationStep {
 		addDocumentTabFields,
 		addDocumentFieldScenes,
 		addTableFormLayout,
+		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysDesignVersion{}) },
 	}
 	definitions := migrationstate.Catalog()
 	if len(definitions) != len(runners) {

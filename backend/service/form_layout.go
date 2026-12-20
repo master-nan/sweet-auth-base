@@ -38,7 +38,7 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 	if err != nil {
 		return err
 	}
-	err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
+	err = s.editDesign(ctx, id, "layout", func(tx *gorm.DB) error {
 		if err := s.sysTableRepo.Update(tx, map[string]any{"form_layout": string(encoded)}, id); err != nil {
 			return err
 		}

@@ -6,6 +6,7 @@ import (
 	"backend/internal/cache"
 	"backend/internal/database"
 	testutil "backend/internal/test"
+	"backend/internal/utils"
 	"backend/model"
 	"backend/repository/impl"
 	"encoding/json"
@@ -136,6 +137,7 @@ func TestRefreshCacheInvalidatesRemovedFieldCache(t *testing.T) {
 func sysTableCacheTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := testutil.OpenSQLite(t,
+		&model.SysDesignVersion{},
 		&model.SysTable{},
 		&model.SysTableField{},
 		&model.SysTableRelation{},
@@ -157,13 +159,14 @@ func newSysTableCacheTestService(db *gorm.DB) (*SysTableService, *cache.SysTable
 		tableCache,
 		fieldCache,
 	)
+	sf, _ := utils.NewSnowflake(5)
 	return NewSysTableService(
 		tableRepo,
 		impl.NewSysTableFieldRepositoryImpl(primaryDB),
 		nil,
 		nil,
 		nil,
-		nil,
+		sf,
 		metadataRuntime,
 	), tableCache, fieldCache
 }

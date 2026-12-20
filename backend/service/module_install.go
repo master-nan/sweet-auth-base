@@ -496,8 +496,23 @@ func (s *SysTableService) InstallModule(ctx context.Context, pub *LowCodePublica
 		if len(p.newTables)+len(p.columns)+len(p.relations)+len(p.pages) == 0 {
 			return nil
 		}
-		if err := s.applyInstallation(tx, p); err != nil {
+		ids := []int{p.tables[p.review.Table].Id}
+		for code, t := range p.tables {
+			if code != p.review.Table && len(p.columns[code]) > 0 {
+				ids = append(ids, t.Id)
+			}
+		}
+		if err := s.trackDesign(tx, ids, "install", 0, func() error { return s.applyInstallation(tx, p) }); err != nil {
 			return err
+		}
+		if p.newTables[p.review.Table] {
+			state, err := currentDesign(tx, ids[0], false)
+			if err != nil {
+				return err
+			}
+			if err = s.appendVersion(tx, ids[0], state, "install", "", 0); err != nil {
+				return err
+			}
 		}
 		p.review.Applied = true
 		return nil

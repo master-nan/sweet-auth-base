@@ -80,6 +80,11 @@ func TestModuleInstallation(t *testing.T) {
 	}
 	var root model.SysTable
 	must(db.First(&root, "table_code = ?", "shipment").Error)
+	versions, e := s.DesignVersions(ctx, root.Id, 0)
+	must(e)
+	if versions.Active != 1 || versions.Versions[0].Reason != "install" {
+		t.Fatal("installation did not capture initial version")
+	}
 	if root.FormLayout.Tabs[0].FieldIDs[0] != f.Id {
 		t.Fatal("layout ID was not rebound")
 	}

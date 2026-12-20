@@ -294,7 +294,7 @@ func (s *SysTableService) UpdateTable(ctx context.Context, req request.TableUpda
 		}
 		updateReq.SQL = validatedSQL
 		sqlChanged := strings.TrimSpace(current.SQL) != validatedSQL
-		err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
+		err = s.editDesign(ctx, req.Id, "settings", func(tx *gorm.DB) error {
 			if sqlChanged {
 				if e := s.sysTableRepo.CreateView(tx, updateReq.TableCode, updateReq.SQL); e != nil {
 					return e
@@ -319,8 +319,9 @@ func (s *SysTableService) UpdateTable(ctx context.Context, req request.TableUpda
 		return myerrors.NewValidationError("普通表不允许配置视图SQL")
 	}
 
-	tx := s.sysTableRepo.DBWithContext(ctx)
-	err = s.sysTableRepo.Update(tx, &updateReq, updateReq.Id)
+	err = s.editDesign(ctx, req.Id, "settings", func(tx *gorm.DB) error {
+		return s.sysTableRepo.Update(tx, &updateReq, updateReq.Id)
+	})
 	if err != nil {
 		return err
 	}
@@ -439,7 +440,7 @@ func (s *SysTableService) CreateTableField(ctx context.Context, req request.Tabl
 		return err
 	}
 	data.Id = int(id)
-	err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
+	err = s.editDesign(ctx, table.Id, "fields", func(tx *gorm.DB) error {
 		// 构建SQL类型字符串，包括长度、默认值、是否可为空和备注
 		sqlType := buildColumnSQLTypeFromField(data)
 		if e := s.sysTableRepo.CreateTableColumn(tx, table.TableCode, data.FieldCode, sqlType); e != nil {
@@ -563,13 +564,13 @@ func (s *SysTableService) UpdateTableField(ctx context.Context, req request.Tabl
 				req.IsNull != data.IsNull {
 				return myerrors.ErrTableViewFieldNoAdd
 			}
-			if err := s.sysTableFieldRepo.Update(s.sysTableRepo.DBWithContext(ctx), &req, req.Id); err != nil {
+			if err := s.editDesign(ctx, table.Id, "fields", func(tx *gorm.DB) error { return s.sysTableFieldRepo.Update(tx, &req, req.Id) }); err != nil {
 				return err
 			}
 			s.RefreshCache(table.Id)
 			return nil
 		}
-		err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
+		err = s.editDesign(ctx, table.Id, "fields", func(tx *gorm.DB) error {
 			// 构建完整的字段SQL类型，避免缺少类型导致SQL错误
 			columnNeedsAlter := false
 			if req.FieldType != data.FieldType {
@@ -1014,7 +1015,7 @@ func (s *SysTableService) DeleteTableFieldById(ctx context.Context, id int) erro
 			return myerrors.ErrTableViewFieldNoDelete
 		}
 		if table.Id != 0 {
-			err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
+			err = s.editDesign(ctx, table.Id, "fields", func(tx *gorm.DB) error {
 				if e := s.sysTableFieldRepo.DeleteById(tx, field.Id); e != nil {
 					return e
 				}
@@ -1063,7 +1064,7 @@ func (s *SysTableService) CreateTableRelation(ctx context.Context, req request.T
 	if err = s.validatePhysicalRelationFields(ctx, req.TableId, req.RelatedTableId, req.ReferenceKey, req.ForeignKey, req.RelationType, req.DocumentTab, req.QuantityField, req.PriceField, req.AmountField); err != nil {
 		return err
 	}
-	err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
+	err = s.editDesign(ctx, req.TableId, "relations", func(tx *gorm.DB) error {
 		if req.RelationType == enum.ManyToMany && s.sysTableRepo.HasPhysicalTable(tx, req.ManyTableCode) {
 			return myerrors.ErrTableExist
 		}
@@ -1162,7 +1163,7 @@ func (s *SysTableService) UpdateTableRelation(ctx context.Context, req request.T
 		return myerrors.ErrTableRelationMigration
 	}
 
-	err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
+	err = s.editDesign(ctx, req.TableId, "relations", func(tx *gorm.DB) error {
 		return s.sysTableRelationRepo.Update(tx, &req, req.Id)
 	})
 	if err != nil {
@@ -1261,7 +1262,7 @@ func (s *SysTableService) DeleteTableRelationById(ctx context.Context, id int) e
 	if relation.Id == 0 {
 		return myerrors.ErrDataNotFound
 	}
-	err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
+	err = s.editDesign(ctx, relation.TableId, "relations", func(tx *gorm.DB) error {
 		if e := s.sysTableRelationRepo.DeleteById(tx, id); e != nil {
 			return e
 		}
@@ -1594,7 +1595,7 @@ func (s *SysTableService) SyncTableFields(ctx context.Context, tableCode string)
 			"is_quick_search",
 			"is_advanced_search",
 		)
-		err = RunInTransaction(ctx, s.sysTableRepo.DBWithContext(ctx), func(tx *gorm.DB) error {
+		err = s.editDesign(ctx, table.Id, "fields", func(tx *gorm.DB) error {
 			if len(missing) > 0 {
 				if e := s.sysTableFieldRepo.Create(tx, &missing); e != nil {
 					return e

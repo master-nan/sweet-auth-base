@@ -99,6 +99,15 @@
                     flat
                     dense
                     no-caps
+                    icon="history"
+                    :label="t('versions.title')"
+                    :disable="busy"
+                    @click="historyTable = p.row"
+                  />
+                  <q-btn
+                    flat
+                    dense
+                    no-caps
                     icon="inventory_2"
                     :label="t('transfer.title')"
                     :disable="busy"
@@ -128,6 +137,13 @@
     :can-import="canImport"
     @close="selected = null"
   />
+  <design-versions
+    v-if="historyTable"
+    :table="historyTable"
+    :can-edit="canImport"
+    @close="historyTable = null"
+    @restored="emit('installed')"
+  />
   <module-readiness v-if="checking" :table="checking" @close="checking = null" />
   <module-install
     v-if="installing"
@@ -143,6 +159,8 @@ import { useI18n } from 'vue-i18n'
 import type { Table } from '@/api/services/sys-table'
 import type { DesignerMode } from './form-design'
 import DesignTransfer from './DesignTransfer.vue'
+import DesignVersions from './DesignVersions.vue'
+const historyTable = ref<Table | null>(null)
 import ModuleInstall from './ModuleInstall.vue'
 import ModuleReadiness from './ModuleReadiness.vue'
 const checking = ref<Table | null>(null)

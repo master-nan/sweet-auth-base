@@ -29,9 +29,17 @@ type FormWidthChange struct {
 }
 
 type FormLayoutEdit struct {
-	Transfer *DesignTransfer   `json:"transfer,omitempty"`
-	Layout   model.FormLayout  `json:"layout"`
-	Widths   []FormWidthChange `json:"widths"`
+	Version  *DesignVersionEdit `json:"version,omitempty"`
+	Transfer *DesignTransfer    `json:"transfer,omitempty"`
+	Layout   model.FormLayout   `json:"layout"`
+	Widths   []FormWidthChange  `json:"widths"`
+}
+
+type DesignVersionEdit struct {
+	Mode     string `json:"mode"`
+	Note     string `json:"note"`
+	Number   int    `json:"number"`
+	Revision string `json:"revision"`
 }
 
 type ModuleInstall struct {

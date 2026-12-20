@@ -18,8 +18,8 @@ func TestMissingItemsSorted(t *testing.T) {
 
 func TestRequiredPrimaryTablesUsesCompleteManagedCatalog(t *testing.T) {
 	tables := requiredPrimaryTables()
-	if len(tables) != 56 {
-		t.Fatalf("required primary tables = %d, want 56", len(tables))
+	if len(tables) != 57 {
+		t.Fatalf("required primary tables = %d, want 57", len(tables))
 	}
 	required := map[string]bool{
 		"org_assignment":                   false,
@@ -30,6 +30,7 @@ func TestRequiredPrimaryTablesUsesCompleteManagedCatalog(t *testing.T) {
 		"notification":                     false,
 		"notification_recipient":           false,
 		"sys_user_session":                 false,
+		"sys_design_version":               false,
 	}
 	for _, table := range tables {
 		if _, exists := required[table]; exists {
