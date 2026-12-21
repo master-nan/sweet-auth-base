@@ -2,7 +2,7 @@ import { defineComponent, h, nextTick, ref } from 'vue'
 import { LocalStorage } from 'quasar'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { TableField } from '@/api/services/sys-table'
+import type { FormLayout, TableField } from '@/api/services/sys-table'
 import { SysTableFieldInputType, SysTableFieldType } from '@/types/enum'
 import type { OrganizationSelectorType } from '@/types/organization-selector'
 
@@ -170,12 +170,13 @@ const makeField = (
     ...overrides,
   }) as TableField
 
-const mountDialog = async (field: TableField, editData: Record<string, unknown> = {}) => {
+const mountDialog = async (field: TableField, editData: Record<string, unknown> = {}, layout?: FormLayout) => {
   const wrapper = shallowMount(DynamicFormDialog, {
     props: {
       modelValue: true,
       fields: [field],
       editData,
+      ...(layout && { layout }),
       menuId: 205,
     },
     global: {
@@ -271,6 +272,31 @@ describe('DynamicFormDialog', () => {
     wrapper.getComponent(FormDialogShellStub).vm.$emit('submit')
     await flushPromises()
     expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({ data: { code: 'WB-001' } })
+  })
+
+  it.each([
+    { id: 0, manual: true, input: '', expected: undefined },
+    { id: 0, manual: true, input: 'CUSTOM-1', expected: 'CUSTOM-1' },
+    { id: 0, manual: false, input: 'CUSTOM-1', expected: undefined },
+    { id: 42, manual: true, input: 'CHANGED', expected: undefined },
+  ])('keeps the document number contract for $id / $manual / $input', async ({ id, manual, input, expected }) => {
+    const code = makeField('waybill_no', {}, {
+      field_type: SysTableFieldType.VARCHAR, input_type: SysTableFieldInputType.INPUT,
+      is_null: false, field_length: 64,
+    })
+    const wrapper = await mountDialog(code, { ...(id && { id }), waybill_no: 'OLD' }, {
+      columns: 2, tabs: [], sections: [{ title: '基本信息', field_ids: [1] }],
+      numbering: { enabled: true, field_id: 1, prefix: 'YD', date_format: 'day', reset: 'day', digits: 4, allow_manual: manual },
+    })
+    const control = wrapper.getComponent(QInputStub)
+    expect(control.props('modelValue')).toBe(id ? 'OLD' : '')
+    if (input) control.vm.$emit('update:modelValue', input)
+    await nextTick()
+    wrapper.getComponent(FormDialogShellStub).vm.$emit('submit')
+    await flushPromises()
+    const result = wrapper.emitted('submit')?.[0]?.[0] as { data: Record<string, unknown> }
+    if (expected) expect(result.data.waybill_no).toBe(expected)
+    else expect(result.data).not.toHaveProperty('waybill_no')
   })
 
   it('applies sections after field visibility and uses the original detail widths', async () => {

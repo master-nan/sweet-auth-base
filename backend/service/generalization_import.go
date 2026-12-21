@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"unicode/utf8"
 
@@ -310,6 +311,18 @@ func (gs *GeneralizationService) ImportExcel(ctx context.Context, targets []Exce
 	identity, err := excelFingerprint(targets, docs)
 	if err != nil {
 		return result, err
+	}
+	// Reserve explicit numbers first, even if a blank row precedes them.
+	// Keep the spreadsheet order within each group and the original row for errors.
+	if n := activeNumbering(targets[0].section.Table); n != nil && n.AllowManual {
+		for _, field := range targets[0].Fields {
+			if field.field.Id == n.FieldID {
+				sort.SliceStable(docs, func(i, j int) bool {
+					return !isEmptyValue(docs[i].data[field.Code], true) && isEmptyValue(docs[j].data[field.Code], true)
+				})
+				break
+			}
+		}
 	}
 	actor, err := generalizationActorID(ctx)
 	if err != nil {

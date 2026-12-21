@@ -21,6 +21,9 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 		return err
 	}
 	if table.FormLayout != nil {
+		if edit.Layout.Numbering == nil {
+			edit.Layout.Numbering = table.FormLayout.Numbering
+		}
 		if edit.Layout.Flow == nil {
 			edit.Layout.Flow = table.FormLayout.Flow
 		}
@@ -30,6 +33,9 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 		if edit.Layout.ListView == nil {
 			edit.Layout.ListView = table.FormLayout.ListView
 		}
+	}
+	if n := edit.Layout.Numbering; n != nil && !n.Enabled && n.FieldID == 0 {
+		edit.Layout.Numbering = nil
 	}
 	if flow := edit.Layout.Flow; flow != nil && !flow.Enabled && flow.FieldID == 0 && len(flow.Actions) == 0 && flow.Initial == "" {
 		edit.Layout.Flow = nil
@@ -74,6 +80,9 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 
 func validateFormLayout(edit *request.FormLayoutEdit, table metadata.TableMetadata, child func(int) (metadata.TableMetadata, error)) error {
 	layout := &edit.Layout
+	if _, err := validateNumbering(layout, table); err != nil {
+		return err
+	}
 	if err := validateListView(layout.ListView, table); err != nil {
 		return err
 	}

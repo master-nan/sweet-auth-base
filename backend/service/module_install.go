@@ -365,6 +365,9 @@ func (s *SysTableService) planDocument(plan *installPlan, pkg DesignPackage) err
 
 func layoutRefs(layout *model.FormLayout) []*int {
 	var refs []*int
+	if n := layout.Numbering; n != nil && n.FieldID != 0 {
+		refs = append(refs, &n.FieldID)
+	}
 	for _, s := range layout.Sections {
 		for j := range s.FieldIDs {
 			refs = append(refs, &s.FieldIDs[j])

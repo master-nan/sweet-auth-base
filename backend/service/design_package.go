@@ -285,6 +285,9 @@ func (d *designContext) translate(source *model.FormLayout, export bool) (*model
 			convert(&tab.FieldIDs[j], ids)
 		}
 	}
+	if n := layout.Numbering; n != nil && n.FieldID != 0 {
+		convert(&n.FieldID, d.fieldIDs)
+	}
 	if flow := layout.Flow; flow != nil {
 		if flow.FieldID != 0 {
 			convert(&flow.FieldID, d.fieldIDs)
@@ -439,6 +442,7 @@ func designChanges(a, b DesignPackage) []string {
 	add("tabs", x.Tabs, y.Tabs)
 	add("rules", x.Rules, y.Rules)
 	add("flow", x.Flow, y.Flow)
+	add("numbering", x.Numbering, y.Numbering)
 	return changes
 }
 

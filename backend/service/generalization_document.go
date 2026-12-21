@@ -94,6 +94,14 @@ func (gs *GeneralizationService) saveDocument(ctx context.Context, table model.S
 	if err != nil {
 		return 0, err
 	}
+	numbering := activeNumbering(table)
+	var numberField string
+	if numbering != nil {
+		numberField, err = validateNumbering(table.FormLayout, metadata.ProjectTable(table))
+		if err != nil {
+			return 0, err
+		}
+	}
 	flow := activeFlow(table)
 	var status string
 	if flow != nil {
@@ -108,14 +116,23 @@ func (gs *GeneralizationService) saveDocument(ctx context.Context, table model.S
 		service.generalizationRepo, service.permissionRepo = records, records
 		var before map[string]any
 		if id == 0 {
+			if flow != nil || numbering != nil {
+				input := make(map[string]any, len(data)+2)
+				maps.Copy(input, data)
+				data = input
+			}
 			if flow != nil {
 				if value, ok := data[status]; ok && value != flow.Initial {
 					return myerrors.NewValidationError("新增单据必须使用初始状态")
 				}
-				input := map[string]any{}
-				maps.Copy(input, data)
-				input[status] = flow.Initial
-				data = input
+				data[status] = flow.Initial
+			}
+			if numbering != nil {
+				number, err := allocateNumber(tx, table, numberField, data[numberField], model.Now())
+				if err != nil {
+					return err
+				}
+				data[numberField] = number
 			}
 			newID, err := service.createRow(ctx, table, data, nil)
 			if err != nil {
@@ -143,6 +160,11 @@ func (gs *GeneralizationService) saveDocument(ctx context.Context, table model.S
 				}
 				if revision != gs.expectedRevision {
 					return myerrors.WrapApplicationError(nil, myerrors.KindConflict, myerrors.CategoryBusiness, RevisionConflictCode, "单据已被其他人修改，请核对最新内容后重新保存")
+				}
+			}
+			if numbering != nil {
+				if value, present := data[numberField]; present && value != original[numberField] {
+					return myerrors.NewValidationError("已保存的单据编号不能修改")
 				}
 			}
 			if action != nil {

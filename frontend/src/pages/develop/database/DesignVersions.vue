@@ -260,6 +260,9 @@ const options = computed(() => [
 ])
 function value(key: string, raw: string) {
   if (!raw) return t('transfer.none')
+  if (key === 'prefix') return raw
+  if (key === 'date_format') return t('transfer.date_' + raw)
+  if (key === 'reset') return t('transfer.reset_' + raw)
   if (
     [
       'title',

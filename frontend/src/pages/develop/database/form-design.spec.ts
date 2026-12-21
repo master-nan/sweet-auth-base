@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { RuntimeTableMetadata, TableField, TableRelation } from '@/api/services/sys-table'
-import { SysTableRelationType } from '@/types/enum'
+import { SysTableFieldInputType, SysTableFieldType, SysTableRelationType } from '@/types/enum'
+import { businessDate, canNumber, nextPeriod, numberParts, numberingField } from './document-number'
 import { fieldAccess } from '@/utils/field-layout'
 import { formSections } from '@/utils/form-layout'
 import { documentFields, documentRelations } from '@/pages/detail/document-lines'
@@ -57,6 +58,52 @@ function fixture() {
   )
   return { table, children }
 }
+
+describe('单据编号', () => {
+  const rule = {
+    enabled: true,
+    field_id: 1,
+    prefix: 'YD',
+    date_format: 'day',
+    reset: 'day',
+    digits: 4,
+    allow_manual: true,
+  } as const
+
+  it('按业务时区展示跨月、跨年和纯流水的样例', () => {
+    const day = businessDate(new Date('2026-12-31T16:00:00Z'))
+    expect(day).toBe('2027-01-01')
+    expect(numberParts(rule, day).join('')).toBe('YD202701010001')
+    expect(nextPeriod('2026-12-31', 'year')).toBe(day)
+    expect(nextPeriod('2028-01-31', 'month')).toBe('2028-02-01')
+    expect(nextPeriod('2028-02-28', 'day')).toBe('2028-02-29')
+    expect(numberParts({ ...rule, date_format: 'none', reset: 'none' }, day, 15).join('')).toBe(
+      'YD0015',
+    )
+  })
+
+  it('保留编号规则，不向隐藏和只读字段开放录入', () => {
+    const { table, children } = fixture()
+    const old = reconcileLayout(table, children, '基本信息')
+    old.layout.numbering = rule
+    expect(reconcileLayout(table, children, '基本信息', old).layout.numbering).toEqual(rule)
+    const f = field(1, 'waybill_no', {
+      field_type: SysTableFieldType.VARCHAR,
+      input_type: SysTableFieldInputType.INPUT,
+    })
+    expect(canNumber(f)).toBe(true)
+    expect(canNumber(f, 1)).toBe(false)
+    expect(canNumber({ ...f, is_insert_show: false })).toBe(false)
+    expect(canNumber({ ...f, is_insert_readonly: true })).toBe(false)
+    expect(numberingField(f, rule, true)).toMatchObject({
+      is_null: true,
+      is_insert_readonly: false,
+    })
+    expect(numberingField(f, { ...rule, allow_manual: false }, true).is_insert_readonly).toBe(true)
+    expect(numberingField(f, rule, false).is_update_readonly).toBe(true)
+    expect(numberingField(f, { ...rule, enabled: false }, true)).toEqual({})
+  })
+})
 
 describe('分区单据布局', () => {
   it('恢复旧草稿时保留已保存的列表设计，不把仅列表可见字段加入表单', () => {

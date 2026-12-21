@@ -102,6 +102,15 @@ func (a designSnapshot) values() (map[versionKey]string, map[string]string) {
 			put("list", c.Code, "summary", c.Summary)
 		}
 	}
+	if n := a.Layout.Numbering; n != nil {
+		put("numbering", a.Table, "enabled", n.Enabled)
+		put("numbering", a.Table, "field", ref(n.FieldID))
+		put("numbering", a.Table, "prefix", n.Prefix)
+		put("numbering", a.Table, "date_format", n.DateFormat)
+		put("numbering", a.Table, "reset", n.Reset)
+		put("numbering", a.Table, "digits", n.Digits)
+		put("numbering", a.Table, "allow_manual", n.AllowManual)
+	}
 	if flow := a.Layout.Flow; flow != nil {
 		put("flow", a.Table, "enabled", flow.Enabled)
 		put("flow", a.Table, "field", ref(flow.FieldID))

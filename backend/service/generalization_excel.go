@@ -104,7 +104,12 @@ func buildExcelTargets(master model.SysTable, sections []DocumentSection, export
 		}
 		target := ExcelTarget{RelationID: rel.Id, Name: sheetio.SheetName(label, used), section: s}
 		flow := activeFlow(s.Table)
+		numbering := activeNumbering(master)
 		for _, f := range s.Table.TableFields {
+			auto := rel.Id == 0 && numbering != nil && numbering.FieldID == f.Id
+			if !export && auto && !numbering.AllowManual {
+				continue
+			}
 			if f.FieldCode == rel.ForeignKey || f.IsPrimaryKey || isManagedField(f.FieldCode) || security.IsSensitiveFieldName(f.FieldCode) {
 				continue
 			}
@@ -119,7 +124,7 @@ func buildExcelTargets(master model.SysTable, sections []DocumentSection, export
 			if name == "" {
 				name = f.FieldCode
 			}
-			required := !f.IsNull && (f.DefaultValue == nil || *f.DefaultValue == "") && !fills[[2]int{rel.Id, f.Id}]
+			required := !auto && !f.IsNull && (f.DefaultValue == nil || *f.DefaultValue == "") && !fills[[2]int{rel.Id, f.Id}]
 			meta, _ := metadata.ProjectField(f)
 			target.Fields = append(target.Fields, ExcelField{Code: f.FieldCode, Label: name, Required: required, Relation: meta.Relation != nil, field: f})
 		}

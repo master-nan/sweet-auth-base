@@ -63,6 +63,7 @@ func migrationSteps() []migrationStep {
 		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysDesignVersion{}) },
 		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysDocumentHistory{}) },
 		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysWriteReceipt{}) },
+		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysDocumentSequence{}) },
 	}
 	definitions := migrationstate.Catalog()
 	if len(definitions) != len(runners) {

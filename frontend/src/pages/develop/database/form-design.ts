@@ -12,7 +12,7 @@ import { reconcileList } from '../generalization/list-view'
 export const scenes: FieldScene[] = ['insert', 'update', 'detail']
 export type Draft = { layout: FormLayout; widths: FormWidthChange[] }
 export type ChildSchemas = Record<number, RuntimeTableMetadata>
-export type DesignerMode = 'list' | 'config' | 'design' | 'rules' | 'flow'
+export type DesignerMode = 'list' | 'config' | 'design' | 'rules' | 'flow' | 'numbering'
 
 export function formFields(fields: TableField[]) {
   return fields.filter((f) => scenes.some((scene) => fieldAccess(f, scene) !== 'hidden'))
@@ -26,6 +26,7 @@ export function reconcileLayout(
 ): Draft {
   const previous = draft?.layout ?? table.form_layout
   const flow = previous?.flow ?? table.form_layout?.flow
+  const numbering = previous?.numbering ?? table.form_layout?.numbering
   const list = previous?.list_view ?? table.form_layout?.list_view
   const fields = formFields(table.table_fields)
   const sections = formSections(fields, previous, title, true).map((g) => ({
@@ -46,6 +47,7 @@ export function reconcileLayout(
       tabs,
       rules: previous?.rules ?? table.form_layout?.rules ?? [],
       ...(flow && { flow }),
+      ...(numbering && { numbering }),
     },
     widths: (draft?.widths ?? []).filter((w) => fields.some((f) => f.id === w.field_id)),
   }

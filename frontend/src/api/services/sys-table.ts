@@ -195,7 +195,19 @@ export interface DocumentFlow {
   actions: DocumentAction[]
 }
 
+export type NumberPeriod = 'none' | 'year' | 'month' | 'day'
+export interface DocumentNumbering {
+  enabled: boolean
+  field_id: number
+  prefix: string
+  date_format: NumberPeriod
+  reset: NumberPeriod
+  digits: number
+  allow_manual: boolean
+}
+
 export interface FormLayout {
+  numbering?: DocumentNumbering
   flow?: DocumentFlow
   list_view?: ListView
   rules?: DocumentRule[]
@@ -252,7 +264,7 @@ export interface DesignPackage {
   layout: FormLayout | null
 }
 
-export type DesignArea = 'list' | 'form' | 'tabs' | 'widths' | 'rules' | 'flow' | 'fields' | 'relations' | 'menus' | 'buttons'
+export type DesignArea = 'list' | 'form' | 'tabs' | 'widths' | 'rules' | 'flow' | 'numbering' | 'fields' | 'relations' | 'menus' | 'buttons'
 
 export interface DesignReview {
   labels: Record<string, string>

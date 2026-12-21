@@ -337,9 +337,15 @@ const flowField = computed(() => {
   const flow = props.layout?.flow
   return flow?.enabled ? props.fields.find(field => field.id === flow.field_id) : undefined
 })
+const numberField = computed(() => {
+  const rule = props.layout?.numbering
+  return rule?.enabled ? props.fields.find(field => field.id === rule.field_id) : undefined
+})
 const access = (field: TableField) => {
   const scene = props.inlineScene ?? (props.layout && isReadonly.value ? 'detail' : isEdit.value ? 'update' : 'insert')
   const mode = fieldAccess(field, scene, isReadonly.value)
+  if (mode === 'editable' && numberField.value?.id === field.id &&
+    (isEdit.value || !props.layout?.numbering?.allow_manual)) return 'readonly'
   return mode === 'editable' && flowField.value?.id === field.id ? 'readonly' : mode
 }
 const currentRecordId = computed(() => Number(formData.value.id || props.editData?.id || 0))
@@ -580,7 +586,9 @@ const applyFieldMetadataInputLinkage = (changedCode: string) => {
 
 // 获取当前需要显示的字段（根据编辑或新增模式）
 const displayFields = computed(() => {
-  const baseFields = props.fields.filter((field) => access(field) !== 'hidden')
+  const baseFields = props.fields.filter((field) => access(field) !== 'hidden').map(field =>
+    !isEdit.value && numberField.value?.id === field.id ? { ...field, is_null: true } : field,
+  )
 
   // 字段类型联动：根据当前表单的 field_type 隐藏长度相关字段
   const fieldType = formData.value.field_type
@@ -1226,6 +1234,7 @@ const initFormData = () => {
   if (!isEdit.value && flowField.value) {
     formData.value[flowField.value.field_code] = props.layout?.flow?.initial
   }
+  if (!isEdit.value && numberField.value) formData.value[numberField.value.field_code] = ''
   normalizeOrganizationSelectorFormFields()
   normalizeBooleanFormFields()
   loadingData.value = false
@@ -1559,7 +1568,10 @@ const buildFieldRules = (field: TableField) => {
 const fieldRulesMap = computed(() => {
   const map: Record<string, Array<(val: any) => boolean | string>> = {}
   for (const field of props.fields) {
-    map[field.field_code] = buildFieldRules(field)
+    const rules = buildFieldRules(field)
+    map[field.field_code] = numberField.value?.id === field.id
+      ? rules.map(check => (value) => !isFilledValue(value) || check(value))
+      : rules
   }
   return map
 })
@@ -1595,6 +1607,9 @@ const getFieldHint = (field: TableField) => {
 }
 
 const getFieldPlaceholder = (field: TableField) => {
+  if (!isEdit.value && field.id === numberField.value?.id) {
+    return t(props.layout?.numbering?.allow_manual ? 'numbering.optional' : 'numbering.automatic')
+  }
   return (field as any).placeholder || ''
 }
 
@@ -1758,6 +1773,8 @@ const submitForm = async () => {
   // 通过事件发射表单数据，让父组件决定如何处理
   const data = { ...formData.value }
   if (flowField.value) delete data[flowField.value.field_code]
+  if (numberField.value && (isEdit.value || !props.layout?.numbering?.allow_manual ||
+    !isFilledValue(data[numberField.value.field_code]))) delete data[numberField.value.field_code]
   for (const field of props.fields) {
     if (field.is_insert_readonly || field.is_update_readonly) {
       if (access(field) !== 'editable') delete data[field.field_code]

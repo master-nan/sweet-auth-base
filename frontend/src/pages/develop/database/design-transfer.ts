@@ -207,6 +207,16 @@ export function designDiff(review: DesignReview, incoming: DesignPackage, label:
             ' · ' +
             (t.field_ids ?? []).map((f) => child(t.relation_id, f)).join(', '),
         )
+      case 'numbering': {
+        const n = layout?.numbering
+        if (!n?.field_id) return []
+        return [
+          [field(n.field_id), n.prefix, label('date_' + n.date_format), label('serialDigits', { n: n.digits })]
+            .filter(Boolean).join(' · '),
+          [label('reset_' + n.reset), label(n.allow_manual ? 'manualNumber' : 'autoNumber'),
+            !n.enabled && label('disabled')].filter(Boolean).join(' · '),
+        ]
+      }
       case 'flow': {
         const flow = layout?.flow
         if (!flow?.field_id) return []

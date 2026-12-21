@@ -16,6 +16,7 @@
           />
           <q-tab name="list" icon="view_list" :label="t('listStudio.title')" />
           <q-tab name="design" icon="view_quilt" :label="t('studio.design')" />
+          <q-tab name="numbering" icon="pin" :label="t('numbering.title')" />
           <q-tab name="rules" icon="account_tree" :label="t('rules.title')" />
           <q-tab name="flow" icon="alt_route" :label="t('flow.title')" />
         </q-tabs>
@@ -100,6 +101,13 @@
           :preview="preview"
           @change="updateList"
           @field="emit('field', $event, tableCode)"
+        />
+        <document-number-studio
+          v-else-if="mode === 'numbering'"
+          :fields="table.table_fields"
+          :flow-field="layout.flow?.field_id"
+          :numbering="layout.numbering"
+          @change="setNumbering"
         />
         <document-flow-studio
           v-else-if="mode === 'flow'"
@@ -722,7 +730,9 @@ import FormDesignLines from './FormDesignLines.vue'
 import FormDesignInput from './FormDesignInput.vue'
 import DocumentRuleStudio from './DocumentRuleStudio.vue'
 import DocumentFlowStudio from './DocumentFlowStudio.vue'
-import type { DocumentFlow } from '@/api/services/sys-table'
+import type { DocumentFlow, DocumentNumbering } from '@/api/services/sys-table'
+import DocumentNumberStudio from './DocumentNumberStudio.vue'
+import { numberParts, numberingField } from './document-number'
 import { runDocumentRules, type RuleGroup } from '@/pages/detail/document-rules'
 
 const props = defineProps<{ tableCode: string; initialMode?: DesignerMode; initialDetail?: boolean }>()
@@ -764,6 +774,9 @@ function updateList(view: ListView) {
 function openRule(index: number) {
   ruleIndex.value = index
   mode.value = 'rules'
+}
+function setNumbering(rule: DocumentNumbering) {
+  change(() => { layout.value.numbering = rule })
 }
 function setFlow(flow: DocumentFlow) {
   change(() => {
@@ -814,6 +827,7 @@ const visible = computed(() =>
     .map((f) => ({
       ...f,
       ...draft.value.widths.find((w) => w.field_id === f.id),
+      ...numberingField(f, layout.value.numbering, scene.value === 'insert'),
       ...(layout.value.flow?.enabled && layout.value.flow.field_id === f.id
         ? { is_insert_readonly: true, is_update_readonly: true }
         : {}),
@@ -944,6 +958,9 @@ watch(mode, () => {
   const flow = layout.value.flow
   const status = visible.value.find(f => flow?.enabled && f.id === flow.field_id)
   if (status && flow) values.value[status.field_code] = flow.initial
+  const numbering = layout.value.numbering
+  const number = visible.value.find(f => numbering?.enabled && f.id === numbering.field_id)
+  if (number && numbering) values.value[number.field_code] = numberParts(numbering).join('')
   drawer.value = false
 })
 function change(fn: () => void) {
