@@ -310,11 +310,19 @@ func (gc *GeneralizationController) DetailByCode(ctx *gin.Context) {
 		resp.SetData(rows)
 		return
 	}
+	resp.Revision, err = gc.generalizationService.DocumentRevision(ctx.Request.Context(), table, data, false)
+	if err != nil {
+		_ = ctx.Error(err)
+		return
+	}
 	resp.SetData(data)
 }
 
-func (gc *GeneralizationController) saveDocument(ctx *gin.Context, resp *response.Response, master model.SysTable, id int, data map[string]interface{}, changes []request.DocumentChanges, confirmed bool) {
-	sections := make([]service.DocumentSection, 0, len(changes))
+func (gc *GeneralizationController) saveDocument(ctx *gin.Context, resp *response.Response, master model.SysTable, id int, data map[string]interface{}, changes []request.DocumentChanges, confirmed bool, requestID, revision string) {
+	var sections []service.DocumentSection
+	if changes != nil {
+		sections = make([]service.DocumentSection, 0, len(changes))
+	}
 	seen := map[int]bool{}
 	for _, change := range changes {
 		if seen[change.RelationID] || (id == 0 && len(change.Updated)+len(change.Deleted) > 0) {
@@ -350,12 +358,24 @@ func (gc *GeneralizationController) saveDocument(ctx *gin.Context, resp *respons
 		}
 		sections = append(sections, section)
 	}
-	result, err := gc.generalizationService.SaveDocumentConfirmed(ctx.Request.Context(), master, id, data, sections, confirmed)
+	c := ctx.Request.Context()
+	document := changes != nil || master.FormLayout != nil && len(master.FormLayout.Rules) > 0
+	result, err := gc.generalizationService.WriteOnce(c, master, id, requestID, revision, []any{data, changes, confirmed}, func(s *service.GeneralizationService) (int, error) {
+		if !document && !utils.HasTableField(master, "id") {
+			if id != 0 {
+				return 0, myerrors.ErrParamInvalid
+			}
+			return 0, s.Create(c, master, data)
+		}
+		return s.SaveDocumentConfirmed(c, master, id, data, sections, confirmed)
+	})
 	if err != nil {
 		_ = ctx.Error(err)
 		return
 	}
-	resp.SetData(result)
+	if document {
+		resp.SetData(result)
+	}
 }
 
 // Create 通用新增
@@ -387,19 +407,7 @@ func (gc *GeneralizationController) Create(ctx *gin.Context) {
 		_ = ctx.Error(err)
 		return
 	}
-	if data.Details != nil || table.FormLayout != nil && len(table.FormLayout.Rules) > 0 {
-		gc.saveDocument(ctx, resp, table, 0, data.Data, data.Details, data.ConfirmWarnings)
-		return
-	}
-	if utils.HasTableField(table, "id") {
-		_, err = gc.generalizationService.SaveDocument(ctx.Request.Context(), table, 0, data.Data, nil)
-	} else {
-		err = gc.generalizationService.Create(ctx.Request.Context(), table, data.Data)
-	}
-	if err != nil {
-		_ = ctx.Error(err)
-		return
-	}
+	gc.saveDocument(ctx, resp, table, 0, data.Data, data.Details, data.ConfirmWarnings, data.RequestID, "")
 }
 
 // Update 通用更新
@@ -431,24 +439,30 @@ func (gc *GeneralizationController) Update(ctx *gin.Context) {
 		_ = ctx.Error(err)
 		return
 	}
+	if data.Id <= 0 {
+		_ = ctx.Error(myerrors.ErrParamInvalid)
+		return
+	}
 	if data.Transition != nil {
 		if len(data.Data) > 0 || data.Details != nil {
 			_ = ctx.Error(myerrors.ErrParamInvalid)
 			return
 		}
 		user := ctx.MustGet("user").(model.SysUser)
-		err = gc.generalizationService.TransitionDocument(ctx.Request.Context(), table, data.Id, *data.Transition, data.ConfirmWarnings, func(code, child string) error {
-			ok, err := gc.sysMenuService.CanTransitionDocument(user.Id, menuId, code)
-			if err != nil {
+		_, err = gc.generalizationService.WriteOnce(ctx.Request.Context(), table, data.Id, data.RequestID, data.Revision, data, func(s *service.GeneralizationService) (int, error) {
+			return data.Id, s.TransitionDocument(ctx.Request.Context(), table, data.Id, *data.Transition, data.ConfirmWarnings, func(code, child string) error {
+				ok, err := gc.sysMenuService.CanTransitionDocument(user.Id, menuId, code)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return myerrors.ErrPermissionDenied
+				}
+				if child != "" {
+					_, err = gc.resolveLowCodeMenuIdByActions(ctx, child, enum.ButtonActionDetail, enum.ButtonActionUpdate)
+				}
 				return err
-			}
-			if !ok {
-				return myerrors.ErrPermissionDenied
-			}
-			if child != "" {
-				_, err = gc.resolveLowCodeMenuIdByActions(ctx, child, enum.ButtonActionDetail, enum.ButtonActionUpdate)
-			}
-			return err
+			})
 		})
 		if err != nil {
 			_ = ctx.Error(err)
@@ -457,19 +471,7 @@ func (gc *GeneralizationController) Update(ctx *gin.Context) {
 		resp.SetData(true)
 		return
 	}
-	if data.Details != nil || table.FormLayout != nil && len(table.FormLayout.Rules) > 0 {
-		gc.saveDocument(ctx, resp, table, data.Id, data.Data, data.Details, data.ConfirmWarnings)
-		return
-	}
-	if utils.HasTableField(table, "id") {
-		_, err = gc.generalizationService.SaveDocument(ctx.Request.Context(), table, data.Id, data.Data, nil)
-	} else {
-		err = gc.generalizationService.UpdateWithDataPermission(ctx.Request.Context(), table, data.Id, data.Data)
-	}
-	if err != nil {
-		_ = ctx.Error(err)
-		return
-	}
+	gc.saveDocument(ctx, resp, table, data.Id, data.Data, data.Details, data.ConfirmWarnings, data.RequestID, data.Revision)
 }
 
 // Delete 通用删除

@@ -294,6 +294,10 @@ instance.interceptors.response.use(
       )
     }
 
+    // The document editor needs the structured conflict to compare revisions.
+    if (res.status === 409 && res.data?.error_code === 170101 && error instanceof Error) {
+      return Promise.reject(error)
+    }
     switch (res.status) {
       case 404:
         error.message = t('ui.resourceNotFound404')

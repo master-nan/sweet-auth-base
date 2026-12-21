@@ -89,8 +89,7 @@ func TestGeneralizationSaveDocument(t *testing.T) {
 					id, err := f.save(tc.id, "new title", lines, request.DocumentChanges{
 						Added: []map[string]any{{"label": "tax"}, {"label": "tax"}},
 					})
-					if id != 0 || err == nil || !(strings.Contains(err.Error(), "doc_fees.master_id, doc_fees.label") ||
-						strings.Contains(err.Error(), "doc_fees_unique_label")) {
+					if id != 0 || err == nil || !strings.Contains(err.Error(), "master_id、label的组合已存在") {
 						t.Fatalf("expected the last fee's unique constraint, got id=%d, err=%v", id, err)
 					}
 					f.assertUnchanged(t, before)
@@ -183,7 +182,7 @@ type documentFixture struct {
 
 func newDocumentFixture(t *testing.T, db *gorm.DB) documentFixture {
 	t.Helper()
-	if err := db.AutoMigrate(&model.SysDocumentHistory{}); err != nil {
+	if err := db.AutoMigrate(&model.SysDocumentHistory{}, &model.SysWriteReceipt{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, ddl := range []string{

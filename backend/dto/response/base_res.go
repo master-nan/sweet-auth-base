@@ -59,11 +59,12 @@ func (w *BufferedResponseWriter) capture(b []byte) {
 
 // Response 成功返回值参数
 type Response struct {
-	Success bool        `json:"success"`
-	Data    interface{} `json:"data,omitempty"`
-	Message string      `json:"message,omitempty"`
-	Code    int         `json:"code,omitempty"`
-	Total   int         `json:"total"`
+	Revision string      `json:"revision,omitempty"`
+	Success  bool        `json:"success"`
+	Data     interface{} `json:"data,omitempty"`
+	Message  string      `json:"message,omitempty"`
+	Code     int         `json:"code,omitempty"`
+	Total    int         `json:"total"`
 }
 
 func NewResponse() *Response {

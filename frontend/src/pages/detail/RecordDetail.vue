@@ -29,6 +29,7 @@
     </template>
     <template #actions>
       <document-actions
+        :revision="revision"
         v-if="source === 'generalization' && !isAudit && record && table?.form_layout?.flow?.enabled && currentMenu && !loadError"
         :table="table"
         :record="record"
@@ -629,6 +630,7 @@ async function loadAuditDetail() {
   tableFields.value = buildAuditFields()
 }
 
+const revision = ref('')
 async function loadGeneralizationDetail() {
   const loadedMetadata = await loadMetadata()
   if (!loadedMetadata || !runtimeMetadata.value) {
@@ -655,6 +657,7 @@ async function loadGeneralizationDetail() {
     throw new Error(response.message || t('ui.failedToLoadRecordDetails'))
   }
   const row = response.data || null
+  revision.value = response.revision
   if (!row) {
     throw new Error(t('ui.recordsDoNotExistOrAreNotAccessible'))
   }

@@ -60,7 +60,9 @@ import isEqual from 'lodash/isEqual'
 import { useRoute, useRouter } from 'vue-router'
 import BaseContent from '@/components/BaseContent/BaseContent.vue'
 import DynamicFormDialog from '@/components/FormDialog/DynamicFormDialog.vue'
-import { useGeneralizationApi } from '@/api/services/generalization'
+import { isRevisionConflict, useGeneralizationApi } from '@/api/services/generalization'
+import { compareRevision } from './revision'
+import RevisionConflict from './RevisionConflict.vue'
 import { useTableApi, type RuntimeTableMetadata, type TableField } from '@/api/services/sys-table'
 import type { RouteData } from '@/types'
 import { useUserStore } from '@/stores/user'
@@ -188,7 +190,9 @@ function buildFormBreadcrumbs(title: string): RouteData[] {
 }
 
 let formRequest = 0
+let revision = ''
 async function loadForm() {
+  generalizationApi.resetAttempt()
   const request = ++formRequest
   initialized.value = false
   if (!tableCode.value) {
@@ -215,9 +219,11 @@ async function loadForm() {
       if (!recordId.value) {
         throw new Error(t('ui.missingLogIdUnableToLoadFormData'))
       }
-      const row = await loadRecord(recordId.value)
+      const res = await loadRecord(recordId.value)
       if (request !== formRequest) return
-      originalHeader = hasDetails.value && mode.value === 'edit' ? cloneDeep(row) : {}
+      revision = res.revision
+      const row = res.data
+      originalHeader = mode.value === 'edit' ? cloneDeep(row) : {}
       editData.value = mode.value === 'copy' ? stripRecordIdentity(row) : row
     }
     initialized.value = true
@@ -237,7 +243,7 @@ async function loadRecord(id: number) {
   if (!res.success || !res.data) {
     throw new Error(res.message || t('ui.recordDoesNotExist'))
   }
-  return res.data
+  return res
 }
 
 function stripRecordIdentity(row: Record<string, any>) {
@@ -282,6 +288,7 @@ async function handleSubmit(formPayload: {
     const result =
       mode.value === 'edit' && recordId.value
         ? await generalizationApi.updateGeneralization({
+            revision,
             ...details,
             id: recordId.value,
             table_code: tableCode.value,
@@ -309,6 +316,19 @@ async function handleSubmit(formPayload: {
 
     if (result.success) goBackToList()
   } catch (error) {
+    if (isRevisionConflict(error) && recordId.value) {
+      const request = formRequest
+      const rows = []
+      try {
+        const latest = await loadRecord(recordId.value)
+        rows.push(...compareRevision(tableFields.value, originalHeader, formPayload.data, latest.data))
+        if (detailEditor.value) rows.push(...await detailEditor.value.compareLatest())
+      } catch { /* The record or its permissions may have changed again. */ }
+      if (request === formRequest) {
+        $q.dialog({ component: RevisionConflict, componentProps: {rows} }).onOk(() => void loadForm())
+      }
+      return
+    }
     $q.notify({
       type: 'negative',
       message: error instanceof Error ? error.message : t('ui.formLoadingFailed'),

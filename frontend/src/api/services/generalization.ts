@@ -5,6 +5,12 @@ import { localLoadingRequestConfig } from '@/api/request-config'
 import type { AxiosRequestConfig, AxiosResponse, Method } from 'axios'
 import type { HandlerKind } from './sys-table'
 import { ref } from 'vue'
+import { uid } from 'quasar'
+import { isAxiosError } from 'axios'
+
+export function isRevisionConflict(error: unknown) {
+  return isAxiosError(error) && error.response?.data?.error_code === 170101
+}
 
 export const taskRevision = ref(0)
 
@@ -79,6 +85,7 @@ export interface GeneralizationCreateReq {
 }
 
 export interface GeneralizationUpdateReq {
+  revision: string
   transition?: { field_id: number; name: string; from: string; to: string }
   confirm_warnings?: boolean
   details?: DocumentChanges[]
@@ -164,7 +171,7 @@ export const useGeneralizationApi = () => {
 
   const getGeneralizationDetailByCode = async (tableCode: string, id: number, menuId?: number) => {
     return instance
-      .get<ResponseData<Record<string, any>>>(
+      .get<ResponseData<Record<string, any>> & {revision: string}>(
         `/admin/generalization/detail/code/${tableCode}/${id}`,
         {
           params: menuId ? { menu_id: menuId } : undefined,
@@ -203,18 +210,29 @@ export const useGeneralizationApi = () => {
       )
       .then((res) => res.data)
 
-  const createGeneralization = async (req: GeneralizationCreateReq) => {
-    return instance.post<ResponseData<boolean>>('/admin/generalization/create', req).then((res) => {
-      if (res.data.success) taskRevision.value++
-      return res.data
+  // Keep the token across a lost response, but not across form sessions.
+  let attempt: { signature: string; id: string } | undefined
+  const resetAttempt = () => { attempt = undefined }
+  const save = async (method: 'post' | 'put', req: GeneralizationCreateReq | GeneralizationUpdateReq) => {
+    const signature = JSON.stringify([method, req])
+    if (attempt?.signature !== signature) attempt = { signature, id: uid() }
+    const current = attempt
+    const path = method === 'post' ? 'create' : 'update'
+    const { data } = await instance[method]<ResponseData<boolean>>('/admin/generalization/' + path, {
+      ...req, request_id: current.id,
     })
+    if (data.success && current === attempt) {
+      resetAttempt()
+      taskRevision.value++
+    }
+    return data
   }
-
-  const updateGeneralization = async (req: GeneralizationUpdateReq) => {
-    return instance.put<ResponseData<boolean>>('/admin/generalization/update', req).then((res) => {
-      if (res.data.success) taskRevision.value++
-      return res.data
-    })
+  const createGeneralization = (req: GeneralizationCreateReq) => save('post', req)
+  const updateGeneralization = (req: GeneralizationUpdateReq) => save('put', req)
+  const batchDeleteGeneralization = async (req: Omit<GeneralizationDeleteReq, 'id'> & { ids: number[] }) => {
+    const { data } = await instance.delete<ResponseData<boolean>>('/admin/generalization/batch-delete', { data: req })
+    if (data.success) taskRevision.value++
+    return data
   }
 
   const deleteGeneralization = async (req: GeneralizationDeleteReq) => {
@@ -228,6 +246,8 @@ export const useGeneralizationApi = () => {
 
   return {
     queryGeneralizationByCode,
+    resetAttempt,
+    batchDeleteGeneralization,
     getDocumentHistory,
     getDocumentRows,
     getGeneralizationDetailByCode,

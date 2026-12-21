@@ -16,6 +16,14 @@ type ruleReader struct {
 	children map[int]metadata.TableMetadata
 }
 
+func (r ruleReader) ListTables(context.Context) ([]metadata.TableMetadata, error) {
+	var tables []metadata.TableMetadata
+	for _, t := range r.children {
+		tables = append(tables, t)
+	}
+	return tables, nil
+}
+
 func (r ruleReader) GetTableByID(_ context.Context, id int) (metadata.TableMetadata, error) {
 	return r.children[id], nil
 }

@@ -154,6 +154,7 @@ import {
   type LineDraft,
 } from './document-lines'
 import { activeLocks, applyLineDefaults, runDocumentRules, visibleTotals, type FieldOptions } from './document-rules'
+import { compareLines } from './revision'
 
 const props = defineProps<{
   masterData?: Record<string, unknown>
@@ -314,7 +315,15 @@ function changes() {
   }
   return changes
 }
-defineExpose({ changes, warnings: () => result.value.warnings })
+async function compareLatest() {
+  const rows = await Promise.all(groups.value.map(async group => {
+    const scene = persistedScene(group)
+    const latest = await api.getDocumentRows(props.tableCode, props.masterId, group.relation.id, props.menuId, scene)
+    return compareLines(group.relation.document_tab || group.code, group.fields, group, latest.data, scene)
+  }))
+  return rows.flat()
+}
+defineExpose({ changes, compareLatest, warnings: () => result.value.warnings })
 </script>
 
 <style scoped lang="scss">

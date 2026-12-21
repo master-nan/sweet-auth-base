@@ -136,6 +136,15 @@ func (gs *GeneralizationService) saveDocument(ctx context.Context, table model.S
 				return err
 			}
 			before = original
+			if gs.expectedRevision != "" {
+				revision, err := service.DocumentRevision(ctx, table, original, true)
+				if err != nil {
+					return err
+				}
+				if revision != gs.expectedRevision {
+					return myerrors.WrapApplicationError(nil, myerrors.KindConflict, myerrors.CategoryBusiness, RevisionConflictCode, "单据已被其他人修改，请核对最新内容后重新保存")
+				}
+			}
 			if action != nil {
 				if err := service.checkDocumentAction(ctx, action, original, status); err != nil {
 					return err

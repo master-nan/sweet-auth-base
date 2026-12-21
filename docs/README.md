@@ -16,6 +16,7 @@
 - [单据流转](user-guide/LowCodeManual.md#30-单据流转)：配置状态和动作，用 TMS 运单试跑发车、结算与退回，检查必需明细、权限和履历。
 - [我的待办](user-guide/LowCodeManual.md#31-我的待办)：给动作指定人员、角色或部门，从顶栏找到应办的单据，按来源筛选并进入详情办理。
 - [Excel 批量导入与导出](user-guide/LowCodeManual.md#32-excel-批量导入与导出)：用 TMS 运单演示主单与三张明细的模板、字段映射、预校验、错误清单和整批新增。
+- [单据冲突与数据保护](user-guide/LowCodeManual.md#33-单据冲突与数据保护)：用 TMS 运单看版本差异、保存重试、重复导入、关联删除及单字段和组合唯一。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

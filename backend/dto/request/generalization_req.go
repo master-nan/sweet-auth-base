@@ -10,6 +10,7 @@ package request
 // table_code 必填
 // data 必填
 type GeneralizationCreateReq struct {
+	RequestID       string                 `json:"request_id"`
 	ConfirmWarnings bool                   `json:"confirm_warnings"`
 	Details         []DocumentChanges      `json:"details"`
 	TableCode       string                 `json:"table_code" binding:"required"`
@@ -30,6 +31,8 @@ type DocumentTransition struct {
 // table_code 必填
 // data 必填
 type GeneralizationUpdateReq struct {
+	RequestID       string                 `json:"request_id"`
+	Revision        string                 `json:"revision"`
 	Transition      *DocumentTransition    `json:"transition,omitempty"`
 	ConfirmWarnings bool                   `json:"confirm_warnings"`
 	Details         []DocumentChanges      `json:"details"`

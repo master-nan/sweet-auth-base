@@ -80,11 +80,13 @@ import type { DocumentAction, RuntimeTableMetadata } from '@/api/services/sys-ta
 import {
   getDocumentTasks,
   useGeneralizationApi,
+  isRevisionConflict,
   type DocumentTask,
 } from '@/api/services/generalization'
 import { availableActions, actionsAt } from './document-flow'
 
 const props = defineProps<{
+  revision: string
   table: RuntimeTableMetadata
   record: Record<string, unknown>
   recordId: number
@@ -163,6 +165,7 @@ async function submit() {
   saving.value = true
   try {
     const result = await api.updateGeneralization({
+      revision: props.revision,
       table_code: props.table.table_code,
       id: props.recordId,
       menu_id: props.menu.id,
@@ -172,8 +175,8 @@ async function submit() {
     })
     if (result.success) $q.notify({ type: 'positive', message: t('flow.done', { action: name }) })
     else $q.notify({ type: 'negative', message: result.message || t('flow.failed') })
-  } catch {
-    // The common HTTP interceptor reports the server's validation message.
+  } catch (error) {
+    if (isRevisionConflict(error)) $q.notify({type:'warning', message:t('flow.changed')})
   } finally {
     saving.value = false
     pending.value = undefined

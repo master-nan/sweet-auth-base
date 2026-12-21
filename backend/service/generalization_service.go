@@ -32,6 +32,8 @@ import (
 // GeneralizationService 是已发布低代码页面的CRUD和查询应用边界，
 // 每次操作都必须组合页面Capability、Runtime Metadata与Data Permission。
 type GeneralizationService struct {
+	references         []recordReference
+	expectedRevision   string
 	generalizationRepo repository.GeneralizationRepository
 	permissionRepo     repository.GeneralizationPermissionRepository
 	sf                 *utils.Snowflake
@@ -209,7 +211,10 @@ func (gs *GeneralizationService) createRow(ctx context.Context, table model.SysT
 	}
 	setIfFieldExists(table, filtered, "gmt_create_user", userID)
 	setIfFieldExists(table, filtered, "gmt_modify_user", userID)
-	return recordID, gs.generalizationRepo.Create(ctx, table, filtered)
+	if err := gs.checkParents(ctx, table, filtered, linked); err != nil {
+		return 0, err
+	}
+	return recordID, constraintError(table, gs.generalizationRepo.Create(ctx, table, filtered))
 }
 
 func (gs *GeneralizationService) UpdateWithDataPermission(
@@ -247,6 +252,9 @@ func (gs *GeneralizationService) UpdateWithDataPermission(
 	if gs.permissionRepo == nil {
 		return error2.ErrDataPermissionRuntimeFailed
 	}
+	if err := gs.checkParents(ctx, table, filtered, nil); err != nil {
+		return err
+	}
 	updated, err := gs.permissionRepo.UpdateWithPermission(
 		ctx,
 		table,
@@ -255,7 +263,7 @@ func (gs *GeneralizationService) UpdateWithDataPermission(
 		resolution.permission,
 	)
 	if err != nil {
-		return err
+		return constraintError(table, err)
 	}
 	if !updated {
 		return permissionMissError(resolution.permission)
@@ -268,53 +276,7 @@ func (gs *GeneralizationService) DeleteWithDataPermission(
 	table model.SysTable,
 	id int,
 ) error {
-	if isProtectedTable(table.TableCode) {
-		return error2.NewValidationError(fmt.Sprintf("表 %s 为受保护的系统表，不允许通过通用接口操作", table.TableCode))
-	}
-	resolution, err := gs.resolveLowCodePermission(
-		ctx,
-		table,
-		model.DataPermissionOperationDelete,
-	)
-	if err != nil {
-		return err
-	}
-	if !utils.HasTableField(table, "gmt_delete") {
-		if gs.permissionRepo == nil {
-			return error2.ErrDataPermissionRuntimeFailed
-		}
-		deleted, deleteErr := gs.permissionRepo.HardDeleteWithPermission(ctx, table, id, resolution.permission)
-		if deleteErr != nil {
-			return deleteErr
-		}
-		if !deleted {
-			return permissionMissError(resolution.permission)
-		}
-		return nil
-	}
-	deleteData := map[string]interface{}{"gmt_delete": model.Now()}
-	userID, err := generalizationActorID(ctx)
-	if err != nil {
-		return err
-	}
-	setIfFieldExists(table, deleteData, "gmt_delete_user", userID)
-	if gs.permissionRepo == nil {
-		return error2.ErrDataPermissionRuntimeFailed
-	}
-	deleted, err := gs.permissionRepo.SoftDeleteWithPermission(
-		ctx,
-		table,
-		id,
-		deleteData,
-		resolution.permission,
-	)
-	if err != nil {
-		return err
-	}
-	if !deleted {
-		return permissionMissError(resolution.permission)
-	}
-	return nil
+	return gs.BatchDeleteWithDataPermission(ctx, table, []int{id})
 }
 
 func (gs *GeneralizationService) BatchDeleteWithDataPermission(
@@ -343,9 +305,12 @@ func (gs *GeneralizationService) BatchDeleteWithDataPermission(
 	db := gs.permissionRepo.DBWithContext(ctx)
 	if !utils.HasTableField(table, "gmt_delete") {
 		return RunInTransaction(ctx, db, func(tx *gorm.DB) error {
+			if err := gs.guardDelete(ctx, tx, table, ids, resolution.permission); err != nil {
+				return err
+			}
 			deleted, deleteErr := gs.permissionRepo.BatchHardDeleteWithPermission(tx, table, ids, resolution.permission)
 			if deleteErr != nil {
-				return deleteErr
+				return constraintError(table, deleteErr)
 			}
 			if !deleted {
 				return permissionMissError(resolution.permission)
@@ -360,6 +325,9 @@ func (gs *GeneralizationService) BatchDeleteWithDataPermission(
 	}
 	setIfFieldExists(table, deleteData, "gmt_delete_user", userID)
 	return RunInTransaction(ctx, db, func(tx *gorm.DB) error {
+		if err := gs.guardDelete(ctx, tx, table, ids, resolution.permission); err != nil {
+			return err
+		}
 		deleted, err := gs.permissionRepo.BatchSoftDeleteWithPermission(tx, table, ids, deleteData, resolution.permission)
 		if err != nil {
 			return err

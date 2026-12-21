@@ -117,6 +117,17 @@ export default {
       message: '提示内容',
     },
   },
+  revision: {
+    title: '单据已更新，本次未保存',
+    description: '其他人已修改这张单据。请核对差异，重新加载会丢弃本次填写的内容。',
+    field: '字段',
+    before: '打开时',
+    draft: '当前填写',
+    latest: '最新保存',
+    unavailable: '暂无可对比的字段，请重新加载查看最新单据。',
+    keep: '保留并核对',
+    reload: '放弃修改并重载',
+  },
   excel: {
     relation: 'ID 或完整名称',
     title: 'Excel 导入导出',

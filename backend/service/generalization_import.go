@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 
 	"backend/dto/request"
@@ -13,6 +12,7 @@ import (
 	myerrors "backend/internal/errors"
 	"backend/internal/sheetio"
 	"backend/internal/utils"
+	"backend/model"
 	"backend/repository"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
@@ -307,8 +307,27 @@ func (gs *GeneralizationService) ImportExcel(ctx context.Context, targets []Exce
 		return result, myerrors.ErrDataPermissionRuntimeFailed
 	}
 	rollback := errors.New("excel validation rollback")
-	err := RunInTransaction(ctx, repo.DBWithContext(ctx), func(tx *gorm.DB) error {
+	identity, err := excelFingerprint(targets, docs)
+	if err != nil {
+		return result, err
+	}
+	actor, err := generalizationActorID(ctx)
+	if err != nil {
+		return result, err
+	}
+	err = RunInTransaction(ctx, repo.DBWithContext(ctx), func(tx *gorm.DB) error {
+		fresh, err := reserveWrite(tx, &model.SysWriteReceipt{Identity: identity, PayloadHash: identity, ActorID: actor, TableID: targets[0].section.Table.Id, Kind: "excel"})
+		if err != nil {
+			return err
+		}
+		if !fresh {
+			result.fail(mapped[0].source.Name, 1, "", "此批业务数据已成功导入，请勿重复提交")
+			return rollback
+		}
 		service := *gs
+		if err := service.loadReferences(ctx); err != nil {
+			return err
+		}
 		records := repo.WithDocumentDB(tx)
 		service.generalizationRepo, service.permissionRepo = records, records
 		for _, doc := range docs {
@@ -341,11 +360,12 @@ func (gs *GeneralizationService) ImportExcel(ctx context.Context, targets []Exce
 				}
 			}
 			message := myerrors.SafeMessageOf(err)
-			var state interface{ SQLState() string }
-			if errors.Is(err, gorm.ErrDuplicatedKey) || (errors.As(err, &state) && state.SQLState() == "23505") || strings.Contains(err.Error(), "UNIQUE constraint failed") {
-				message = "记录违反唯一约束，请检查单号或重复明细"
+			var unique *uniqueViolation
+			if errors.As(err, &unique) {
+				result.fail(sheet, row, unique.fields, message)
+			} else {
+				result.fail(sheet, row, "", message)
 			}
-			result.fail(sheet, row, "", message)
 		}
 		if !commit || result.Errors > 0 {
 			return rollback

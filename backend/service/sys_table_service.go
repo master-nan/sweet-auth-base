@@ -1333,7 +1333,7 @@ func (s *SysTableService) CreateTableIndex(ctx context.Context, req request.Tabl
 		}
 		fields := strings.Join(fieldCodeList, ",")
 		if e := s.sysTableRepo.CreateTableIndex(tx, req.IsUnique, req.IndexName, table.TableCode, fields); e != nil {
-			return e
+			return constraintError(table, e)
 		}
 		return nil
 	})
@@ -1401,7 +1401,7 @@ func (s *SysTableService) UpdateTableIndex(ctx context.Context, req request.Tabl
 		fields := strings.Join(fieldCodeList, ",")
 		// 创建表索引
 		if err := s.sysTableRepo.CreateTableIndex(tx, req.IsUnique, req.IndexName, table.TableCode, fields); err != nil {
-			return err
+			return constraintError(table, err)
 		}
 		return nil
 	})

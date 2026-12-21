@@ -15,6 +15,9 @@ import (
 	"backend/repository"
 	"backend/repository/util"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -246,6 +249,13 @@ func (g *GeneralizationRepositoryImpl) WithDocumentDB(tx *gorm.DB) repository.Do
 }
 
 // A partial permission-filtered set cannot validate the total of a document.
+func (g *GeneralizationRepositoryImpl) LockReference(ctx context.Context, table model.SysTable, key string, value any) (bool, error) {
+	var found int
+	query := activeRowQuery(g.db.WithContext(ctx).Table(table.TableCode), table).Where(map[string]any{key: value})
+	err := query.Clauses(clause.Locking{Strength: "SHARE"}).Select("1").Limit(1).Find(&found).Error
+	return found == 1, err
+}
+
 func (g *GeneralizationRepositoryImpl) DocumentRowCount(ctx context.Context, table model.SysTable, key string, value interface{}) (int64, error) {
 	var n int64
 	err := activeRowQuery(g.db.WithContext(ctx).Table(table.TableCode), table).Where(map[string]interface{}{key: value}).Count(&n).Error
@@ -279,6 +289,22 @@ func (g *GeneralizationRepositoryImpl) LockDocumentRow(ctx context.Context, tabl
 		return nil, err
 	}
 	return g.getByIdWithQuery(query.Where(match).Clauses(clause.Locking{Strength: "UPDATE"}), table, id)
+}
+
+func (g *GeneralizationRepositoryImpl) DocumentLineDigest(ctx context.Context, table model.SysTable, key string, value any, lock bool) (string, error) {
+	query := activeRowQuery(g.db.WithContext(ctx).Table(table.TableCode), table).Where(map[string]any{key: value}).Order("id ASC")
+	if lock {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var rows []map[string]any
+	if err := query.Select(strings.Join(detailSelectParts(table), ",")).Find(&rows).Error; err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if err := json.NewEncoder(h).Encode(rows); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func activeRowQuery(db *gorm.DB, table model.SysTable) *gorm.DB {

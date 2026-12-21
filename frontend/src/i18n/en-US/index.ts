@@ -117,6 +117,17 @@ export default {
       message: 'Message',
     },
   },
+  revision: {
+    title: 'Record changed. Not saved.',
+    description: 'Someone changed this record. Reloading discards your unsaved changes.',
+    field: 'Field',
+    before: 'At open',
+    draft: 'Your draft',
+    latest: 'Latest',
+    unavailable: 'No comparable fields. Reload to see the latest record.',
+    keep: 'Keep draft',
+    reload: 'Discard and reload',
+  },
   excel: {
     relation: 'ID or full name',
     title: 'Excel transfer',

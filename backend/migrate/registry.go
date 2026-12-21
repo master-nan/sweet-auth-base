@@ -62,6 +62,7 @@ func migrationSteps() []migrationStep {
 		addTableFormLayout,
 		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysDesignVersion{}) },
 		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysDocumentHistory{}) },
+		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysWriteReceipt{}) },
 	}
 	definitions := migrationstate.Catalog()
 	if len(definitions) != len(runners) {

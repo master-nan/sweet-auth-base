@@ -576,6 +576,7 @@
 
     <dynamic-form-dialog
       v-model="showFormDialog"
+      :key="'main-' + formRevision"
       adjustable-columns
       :layout="currentTable?.form_layout"
       :edit-data="currentEditData"
@@ -601,6 +602,7 @@
 
     <dynamic-form-dialog
       v-model="showDetailFormDialog"
+      :key="'detail-' + detailRevision"
       adjustable-columns
       :layout="detailTable?.form_layout"
       :edit-data="detailEditData"
@@ -671,7 +673,9 @@ import {
   type TableField,
   type TableRelation,
 } from '@/api/services/sys-table'
-import { useGeneralizationApi } from '@/api/services/generalization'
+import { isRevisionConflict, useGeneralizationApi } from '@/api/services/generalization'
+import { compareRevision } from '@/pages/detail/revision'
+import RevisionConflict from '@/pages/detail/RevisionConflict.vue'
 import { useLoadingStore } from '@/stores/loading'
 import { storeToRefs } from 'pinia'
 import { useDictStore } from '@/stores/dict'
@@ -1242,17 +1246,43 @@ const openDetailAddDialog = () => {
   const masterRow = selectedMasterRow.value
   if (!relation || !masterRow) return
   detailFormReadonly.value = false
+  generalizationApi.resetAttempt()
   detailEditData.value = {
     [relation.foreign_key]: masterRow[relation.reference_key],
   }
   showDetailFormDialog.value = true
 }
 
+const formRevision = ref('')
+const detailRevision = ref('')
+let editingRequest = 0
+let submitting = false
+
+async function openVersionedEditor(id: number, detail: boolean) {
+  const code = (detail ? detailTable : currentTable).value?.table_code
+  if (!code || !id) return
+  const request = ++editingRequest
+  const res = await generalizationApi.getGeneralizationDetailByCode(
+    code, id, detail ? resolveDetailMenuId() : resolveMenuId(),
+  )
+  if (request !== editingRequest || code !== (detail ? detailTable : currentTable).value?.table_code ||
+    !res.success || !res.data) return
+  generalizationApi.resetAttempt()
+  if (detail) {
+    detailFormReadonly.value = false
+    detailEditData.value = res.data
+    detailRevision.value = res.revision
+    showDetailFormDialog.value = true
+  } else {
+    formReadonly.value = false
+    currentEditData.value = res.data
+    formRevision.value = res.revision
+    showFormDialog.value = true
+  }
+}
+
 const openDetailEditDialog = (row: Record<string, any>) => {
-  if (!detailCanWrite.value) return
-  detailFormReadonly.value = false
-  detailEditData.value = cloneDeep(row)
-  showDetailFormDialog.value = true
+  if (detailCanWrite.value) void openVersionedEditor(Number(row.id), true)
 }
 
 const confirmDetailDelete = (row: Record<string, any>) => {
@@ -1278,38 +1308,40 @@ const confirmDetailDelete = (row: Record<string, any>) => {
   })
 }
 
-const handleDetailFormSubmit = async (formPayload: {
-  data: Record<string, any>
-  isEdit: boolean
-  id?: number
-}) => {
-  if (detailFormReadonly.value) return
-  if (!detailTable.value?.table_code) return
+type FormPayload = {data: Record<string, any>; isEdit: boolean; id?: number}
+const handleDetailFormSubmit = (payload: FormPayload) => submitForm(payload, true)
+const handleFormSubmit = (payload: FormPayload) => submitForm(payload, false)
+
+async function submitForm(payload: FormPayload, detail: boolean) {
+  const code = (detail ? detailTable : currentTable).value?.table_code
+  if (submitting || !code || (detail ? detailFormReadonly : formReadonly).value) return
+  const menu = detail ? resolveDetailMenuId() : resolveMenuId()
+  const revision = (detail ? detailRevision : formRevision).value
+  const req = { table_code: code, menu_id: menu, data: payload.data }
+  const id = payload.isEdit ? payload.id : undefined
+  if (payload.isEdit && !id) return
+  submitting = true
   try {
-    if (formPayload.isEdit && formPayload.id) {
-      const result = await generalizationApi.updateGeneralization({
-        id: formPayload.id,
-        table_code: detailTable.value.table_code,
-        data: formPayload.data,
-        menu_id: resolveDetailMenuId(),
-      })
-      if (result.success) {
-        showDetailFormDialog.value = false
-        fetchDetailData()
-      }
-    } else {
-      const result = await generalizationApi.createGeneralization({
-        table_code: detailTable.value.table_code,
-        data: formPayload.data,
-        menu_id: resolveDetailMenuId(),
-      })
-      if (result.success) {
-        showDetailFormDialog.value = false
-        fetchDetailData()
-      }
+    const result = id
+      ? await generalizationApi.updateGeneralization({...req, id, revision})
+      : await generalizationApi.createGeneralization(req)
+    if (result.success) {
+      const visible = detail ? showDetailFormDialog : showFormDialog
+      visible.value = false
+      if (detail) await fetchDetailData()
+      else await fetchData()
     }
   } catch (error) {
-    console.error('通用子表提交失败', error)
+    if (id && isRevisionConflict(error)) {
+      const before = (detail ? detailEditData : currentEditData).value || {}
+      const fields = (detail ? detailTableFields : tableFields).value
+      const latest = await generalizationApi.getGeneralizationDetailByCode(code, id, menu).catch(() => null)
+      const rows = latest?.data ? compareRevision(fields, before, payload.data, latest.data) : []
+      $q.dialog({component: RevisionConflict, componentProps: {rows}})
+        .onOk(() => void openVersionedEditor(id, detail))
+    }
+  } finally {
+    submitting = false
   }
 }
 
@@ -1319,6 +1351,7 @@ const openAddDialog = () => {
     return
   }
   formReadonly.value = false
+  generalizationApi.resetAttempt()
   currentEditData.value = null
   showFormDialog.value = true
 }
@@ -1328,9 +1361,7 @@ const openEditDialog = (row: Record<string, any>) => {
     void openRecordFormPage('edit', row)
     return
   }
-  formReadonly.value = false
-  currentEditData.value = cloneDeep(row)
-  showFormDialog.value = true
+  void openVersionedEditor(Number(row.id), false)
 }
 
 const shouldOpenRecordFormPage = (mode: 'create' | 'edit' | 'copy') => {
@@ -1423,40 +1454,6 @@ const confirmDelete = (row: Record<string, any>) => {
   })
 }
 
-const handleFormSubmit = async (formPayload: {
-  data: Record<string, any>
-  isEdit: boolean
-  id?: number
-}) => {
-  if (formReadonly.value) return
-  if (!currentTable.value?.table_code) return
-  try {
-    if (formPayload.isEdit && formPayload.id) {
-      const result = await generalizationApi.updateGeneralization({
-        id: formPayload.id,
-        table_code: currentTable.value.table_code,
-        data: formPayload.data,
-        menu_id: resolveMenuId() || 0,
-      })
-      if (result.success) {
-        showFormDialog.value = false
-        fetchData()
-      }
-    } else {
-      const result = await generalizationApi.createGeneralization({
-        table_code: currentTable.value.table_code,
-        data: formPayload.data,
-        menu_id: resolveMenuId() || 0,
-      })
-      if (result.success) {
-        showFormDialog.value = false
-        fetchData()
-      }
-    }
-  } catch (error) {
-    console.error('通用表单提交失败', error)
-  }
-}
 
 const resolveMenuId = () => {
   const candidates = [
@@ -1661,15 +1658,11 @@ const executeMenuButtonAction = async (
         fetchData()
         return
       }
-      for (const r of rows) {
-        if (r.id) {
-          await generalizationApi.deleteGeneralization({
-            id: Number(r.id),
-            table_code: currentTable.value.table_code,
-            menu_id: resolveMenuId() || 0,
-          })
-        }
-      }
+      await generalizationApi.batchDeleteGeneralization({
+        ids: rows.map(r => Number(r.id)),
+        table_code: currentTable.value.table_code,
+        menu_id: resolveMenuId(),
+      })
       selected.value = []
       $q.notify({
         type: 'positive',
@@ -1688,6 +1681,7 @@ const executeMenuButtonAction = async (
       delete copied.created_at
       delete copied.updated_at
       formReadonly.value = false
+      generalizationApi.resetAttempt()
       currentEditData.value = copied
       showFormDialog.value = true
     },
