@@ -569,7 +569,16 @@
       :submit-btn-text="currentEditData?.id ? t('ui.save') : t('ui.createRecord')"
       @submit="handleFormSubmit"
       @button-click="handleFormButtonClick"
-    />
+    >
+      <template #custom-fields>
+        <document-history
+          v-if="formReadonly && currentEditData?.id && currentTable"
+          :table-code="currentTable.table_code"
+          :master-id="Number(currentEditData.id)"
+          :menu-id="resolveMenuId()"
+        />
+      </template>
+    </dynamic-form-dialog>
 
     <dynamic-form-dialog
       v-model="showDetailFormDialog"
@@ -583,7 +592,16 @@
       :readonly="detailFormReadonly"
       :submit-btn-text="detailEditData?.id ? t('ui.save') : t('ui.createRecord')"
       @submit="handleDetailFormSubmit"
-    />
+    >
+      <template #custom-fields>
+        <document-history
+          v-if="detailFormReadonly && detailEditData?.id && detailTable"
+          :table-code="detailTable.table_code"
+          :master-id="Number(detailEditData.id)"
+          :menu-id="resolveDetailMenuId()"
+        />
+      </template>
+    </dynamic-form-dialog>
 
     <dynamic-form-dialog
       v-model="showParamsDialog"
@@ -603,6 +621,7 @@ defineOptions({ name: 'generalization_page' })
 
 import BaseContent from '@/components/BaseContent/BaseContent.vue'
 import MasterDetailPage from '@/components/MasterDetail/MasterDetailPage.vue'
+import DocumentHistory from '@/pages/detail/DocumentHistory.vue'
 import StandardTableToolbar from '@/components/Table/StandardTableToolbar.vue'
 import TableColumnSelector from '@/components/Table/TableColumnSelector.vue'
 import { defaultColumns, listColumns, pageCsv, reconcileList } from './list-view'

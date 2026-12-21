@@ -193,11 +193,32 @@ func (gc *GeneralizationController) DetailByCode(ctx *gin.Context) {
 		}
 	}
 	_, err = gc.resolveLowCodeMenuId(ctx, requestedMenuId, table.TableCode, enum.ButtonActionDetail)
-	if err != nil {
+	history := ctx.Query("view") == "history"
+	if err != nil && !history {
 		_, err = gc.resolveLowCodeMenuId(ctx, requestedMenuId, table.TableCode, enum.ButtonActionUpdate)
 	}
 	if err != nil {
 		_ = ctx.Error(err)
+		return
+	}
+	if history {
+		before, parseErr := strconv.Atoi(ctx.DefaultQuery("before", "0"))
+		if _, hasRelation := ctx.GetQuery("relation_id"); hasRelation || parseErr != nil || before < 0 {
+			_ = ctx.Error(myerrors.ErrParamInvalid)
+			return
+		}
+		page, err := gc.generalizationService.DocumentHistory(ctx.Request.Context(), table, id, before, func(childCode string) (bool, error) {
+			_, err := gc.resolveLowCodeMenuIdByActions(ctx, childCode, enum.ButtonActionDetail, enum.ButtonActionUpdate)
+			if err == myerrors.ErrPermissionDenied {
+				return false, nil
+			}
+			return err == nil, err
+		})
+		if err != nil {
+			_ = ctx.Error(err)
+			return
+		}
+		resp.SetData(page)
 		return
 	}
 	data, err := gc.generalizationService.GetByIdWithDataPermission(
@@ -326,7 +347,12 @@ func (gc *GeneralizationController) Create(ctx *gin.Context) {
 		gc.saveDocument(ctx, resp, table, 0, data.Data, data.Details, data.ConfirmWarnings)
 		return
 	}
-	if err := gc.generalizationService.Create(ctx.Request.Context(), table, data.Data); err != nil {
+	if utils.HasTableField(table, "id") {
+		_, err = gc.generalizationService.SaveDocument(ctx.Request.Context(), table, 0, data.Data, nil)
+	} else {
+		err = gc.generalizationService.Create(ctx.Request.Context(), table, data.Data)
+	}
+	if err != nil {
 		_ = ctx.Error(err)
 		return
 	}
@@ -365,12 +391,12 @@ func (gc *GeneralizationController) Update(ctx *gin.Context) {
 		gc.saveDocument(ctx, resp, table, data.Id, data.Data, data.Details, data.ConfirmWarnings)
 		return
 	}
-	if err := gc.generalizationService.UpdateWithDataPermission(
-		ctx.Request.Context(),
-		table,
-		data.Id,
-		data.Data,
-	); err != nil {
+	if utils.HasTableField(table, "id") {
+		_, err = gc.generalizationService.SaveDocument(ctx.Request.Context(), table, data.Id, data.Data, nil)
+	} else {
+		err = gc.generalizationService.UpdateWithDataPermission(ctx.Request.Context(), table, data.Id, data.Data)
+	}
+	if err != nil {
 		_ = ctx.Error(err)
 		return
 	}

@@ -112,6 +112,13 @@ export default {
       message: '提示内容',
     },
   },
+  history: {
+    title: '操作履历', created: '新建单据', edited: '修改单据', master: '主表',
+    create: '新增', update: '修改', delete: '删除', count: '{n} 处变更',
+    field: '字段', before: '修改前', after: '修改后', empty: '暂无可见的操作履历',
+    blank: '空字符串', unset: '未填写', earlier: '加载更早的履历', close: '关闭',
+    failed: '履历加载失败', retry: '重试',
+  },
   readiness: {
     title: '上线检查', account: '当前账号', table: '业务对象', menu: '菜单',
     subject: '检查身份', role: '角色：{name}', roleError: '角色列表加载失败，请重新展开选择框。',

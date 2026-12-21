@@ -8,6 +8,7 @@ func IsSensitiveFieldName(name string) bool {
 		return false
 	}
 	exact := map[string]bool{
+		"history_payload": true,
 		"password":        true,
 		"passwd":          true,
 		"pwd":             true,

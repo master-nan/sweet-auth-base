@@ -183,6 +183,9 @@ type documentFixture struct {
 
 func newDocumentFixture(t *testing.T, db *gorm.DB) documentFixture {
 	t.Helper()
+	if err := db.AutoMigrate(&model.SysDocumentHistory{}); err != nil {
+		t.Fatal(err)
+	}
 	for _, ddl := range []string{
 		"CREATE TABLE doc_masters (id BIGINT PRIMARY KEY, label TEXT NOT NULL)",
 		"CREATE TABLE doc_lines (id BIGINT PRIMARY KEY, master_id BIGINT NOT NULL REFERENCES doc_masters(id), label TEXT NOT NULL)",

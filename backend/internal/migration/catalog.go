@@ -46,12 +46,14 @@ var catalog = []Definition{
 	{Version: 28, Key: "document_field_scenes", Contract: "v1|document-field-scenes|detail-visibility|insert-update-readonly|keep-standalone-detail", Checksum: "13e3ba4eecd084f47ab3795ebe3a6be7e7aa19414035d339929aefad84907ca7"},
 	{Version: 29, Key: "table_form_layout", Contract: "v1|sys-table-form-layout|sections-columns-tabs", Checksum: "96b0603cc1733911215fefe6e1fdbf8d107e210169746f216ebb49b86d9a5ce5"},
 	{Version: 30, Key: "design_versions", Contract: "v1|sys-design-version|immutable-config-snapshots|table-sequence|restore-source", Checksum: "dbec4f3af4bdd587e9c7bcf5edf7054ee524e0f2d2cfb266909ede9ed8bd6fc0"},
+	{Version: 31, Key: "document_history", Contract: "v1|sys-document-history|atomic-save|master-line-changes|cursor-id", Checksum: "7ceff79f23bb69e3eca7a2e419997fba8c0aaeb63085d4507bda03a1ac8d6932"},
 }
 
 var managedTables = []string{
 	"sys_configure",
 	"sys_table",
 	"sys_design_version",
+	"sys_document_history",
 	"sys_table_field",
 	"sys_table_relation",
 	"sys_table_index",

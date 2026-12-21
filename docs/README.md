@@ -12,6 +12,7 @@
 - [目标环境初始化](user-guide/LowCodeManual.md#26-目标环境初始化)：补齐业务表、列、明细关联和主菜单，可选创建明细与关联表菜单。
 - [上线检查](user-guide/LowCodeManual.md#27-上线检查)：按账号或单个角色核对 TMS 运单的查看、新增、编辑、删除权限，复制待核对清单。
 - [配置版本与恢复](user-guide/LowCodeManual.md#28-配置版本与恢复)：自动留档、命名保存、历史对比与整单设计恢复，含 TMS 运单操作截图。
+- [单据操作履历](user-guide/LowCodeManual.md#29-单据操作履历)：在详情中按保存时间查看主表修改、明细新增、修改和删除，核对修改前后的值。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

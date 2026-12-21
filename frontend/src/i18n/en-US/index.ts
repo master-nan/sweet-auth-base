@@ -112,6 +112,13 @@ export default {
       message: 'Message',
     },
   },
+  history: {
+    title: 'Change history', created: 'Created document', edited: 'Edited document', master: 'Main record',
+    create: 'Added', update: 'Edited', delete: 'Deleted', count: 'Changes: {n}',
+    field: 'Field', before: 'Before', after: 'After', empty: 'No visible changes yet',
+    blank: 'Empty string', unset: 'Not set', earlier: 'Load older changes', close: 'Close',
+    failed: 'Could not load changes', retry: 'Retry',
+  },
   readiness: {
     title: 'Launch check', account: 'Current account', table: 'Object', menu: 'Menu',
     subject: 'Check as', role: 'Role: {name}', roleError: 'Unable to load roles. Reopen the selector to retry.',

@@ -1,11 +1,31 @@
 import { translate as t } from '@/boot/i18n'
 import type { Query, ResponseData } from '@/types/global'
 import { instance } from '@/boot/axios'
+import { localLoadingRequestConfig } from '@/api/request-config'
 import type { AxiosRequestConfig, AxiosResponse, Method } from 'axios'
 
 export interface GeneralizationListResult {
   data: Array<Record<string, any>>
   total: number
+}
+
+export interface DocumentHistoryEvent {
+  id: string
+  actor: string
+  time: string
+  created: boolean
+  changes: {
+    tab: string
+    label?: string
+    row_id: string
+    action: 'create' | 'update' | 'delete'
+    fields: { name: string; before: string | null; after: string | null }[]
+  }[]
+}
+
+export interface DocumentHistoryPage {
+  items: DocumentHistoryEvent[]
+  next?: string
 }
 
 export interface DocumentChanges {
@@ -117,6 +137,22 @@ export const useGeneralizationApi = () => {
       .then((res) => res.data)
   }
 
+  const getDocumentHistory = async (
+    tableCode: string,
+    id: number,
+    menuId?: number,
+    before?: string,
+  ) =>
+    instance
+      .get<ResponseData<DocumentHistoryPage>>(
+        `/admin/generalization/detail/code/${tableCode}/${id}`,
+        {
+          ...localLoadingRequestConfig,
+          params: { view: 'history', menu_id: menuId || undefined, before },
+        },
+      )
+      .then((res) => res.data)
+
   const getDocumentRows = async (
     tableCode: string,
     id: number,
@@ -153,6 +189,7 @@ export const useGeneralizationApi = () => {
 
   return {
     queryGeneralizationByCode,
+    getDocumentHistory,
     getDocumentRows,
     getGeneralizationDetailByCode,
     createGeneralization,

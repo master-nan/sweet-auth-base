@@ -58,10 +58,8 @@ func (gs *GeneralizationService) ReadDocumentRows(ctx context.Context, section D
 		}
 		if forUpdate {
 			visible[f.FieldCode] = f.IsUpdateShow
-		} else if f.DetailVisible != nil {
-			visible[f.FieldCode] = *f.DetailVisible
 		} else {
-			visible[f.FieldCode] = f.IsInsertShow || f.IsUpdateShow
+			visible[f.FieldCode] = documentDetailVisible(f)
 		}
 	}
 	for _, row := range rows {
@@ -95,7 +93,11 @@ func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, tabl
 			}
 			id = newID
 		} else {
-			access, err := service.ResolveDataPermission(ctx, table, model.DataPermissionOperationDetail)
+			operation := model.DataPermissionOperationDetail
+			if sections == nil && len(rules.active) == 0 {
+				operation = model.DataPermissionOperationUpdate
+			}
+			access, err := service.ResolveDataPermission(ctx, table, operation)
 			if err != nil {
 				return err
 			}
@@ -121,15 +123,20 @@ func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, tabl
 		if err != nil {
 			return err
 		}
+		var history documentChanges
+		history.record(DocumentSection{Table: table}, id, before, master)
 		for _, section := range sections {
 			if err := rules.prepare(ctx, &service, before, master, &section); err != nil {
 				return err
 			}
-			if err := service.saveDocumentSection(ctx, records, section, master); err != nil {
+			if err := service.saveDocumentSection(ctx, records, section, master, &history); err != nil {
 				return err
 			}
 		}
-		return rules.validate(ctx, &service, records, master, confirmed)
+		if err := rules.validate(ctx, &service, records, master, confirmed); err != nil {
+			return err
+		}
+		return service.appendDocumentHistory(ctx, tx, table.Id, id, before == nil, history)
 	})
 	if err != nil {
 		return 0, err
@@ -137,15 +144,27 @@ func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, tabl
 	return id, nil
 }
 
-func (gs *GeneralizationService) saveDocumentSection(ctx context.Context, records repository.DocumentRepository, section DocumentSection, master map[string]interface{}) error {
+func (gs *GeneralizationService) saveDocumentSection(ctx context.Context, records repository.DocumentRepository, section DocumentSection, master map[string]interface{}, history *documentChanges) error {
 	relation, child, changes := section.Relation, section.Table, section.Changes
 	key := master[relation.ReferenceKey]
 	if key == nil || key == "" {
 		return myerrors.NewValidationError("主表关联字段不能为空")
 	}
 	linked := map[string]interface{}{relation.ForeignKey: key}
+	recordSaved := func(id int, before map[string]any) error {
+		after, err := records.GetById(ctx, child, id)
+		if err != nil {
+			return err
+		}
+		history.record(section, id, before, after)
+		return nil
+	}
 	for _, row := range changes.Added {
-		if _, err := gs.createRow(ctx, child, row, linked); err != nil {
+		id, err := gs.createRow(ctx, child, row, linked)
+		if err != nil {
+			return err
+		}
+		if err := recordSaved(id, nil); err != nil {
 			return err
 		}
 	}
@@ -157,16 +176,16 @@ func (gs *GeneralizationService) saveDocumentSection(ctx context.Context, record
 		return err
 	}
 	seen := make(map[int]bool)
-	lock := func(id int) error {
+	lock := func(id int) (map[string]any, error) {
 		if id <= 0 || seen[id] {
-			return myerrors.ErrParamInvalid
+			return nil, myerrors.ErrParamInvalid
 		}
 		seen[id] = true
-		_, err := records.LockDocumentRow(ctx, child, id, linked, access)
-		return err
+		return records.LockDocumentRow(ctx, child, id, linked, access)
 	}
 	for _, row := range changes.Updated {
-		if err := lock(row.ID); err != nil {
+		before, err := lock(row.ID)
+		if err != nil {
 			return err
 		}
 		data := maps.Clone(row.Data)
@@ -174,14 +193,19 @@ func (gs *GeneralizationService) saveDocumentSection(ctx context.Context, record
 		if err := gs.UpdateWithDataPermission(ctx, child, row.ID, data); err != nil {
 			return err
 		}
+		if err := recordSaved(row.ID, before); err != nil {
+			return err
+		}
 	}
 	for _, id := range changes.Deleted {
-		if err := lock(id); err != nil {
+		before, err := lock(id)
+		if err != nil {
 			return err
 		}
 		if err := gs.DeleteWithDataPermission(ctx, child, id); err != nil {
 			return err
 		}
+		history.record(section, id, before, nil)
 	}
 	return nil
 }

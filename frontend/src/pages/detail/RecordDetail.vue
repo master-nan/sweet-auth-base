@@ -28,6 +28,12 @@
       <span v-if="isAudit && recordId">#{{ recordId }}</span>
     </template>
     <template #actions>
+      <document-history
+        v-if="source === 'generalization' && !isAudit && record && !loadError"
+        :table-code="tableCode"
+        :master-id="recordId"
+        :menu-id="resolveDetailMenuId()"
+      />
       <q-btn
         v-for="button in detailTopButtons"
         :key="button.id || button.code"
@@ -176,6 +182,7 @@ defineOptions({ name: 'record_detail_page' })
 import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import DocumentDetails from './DocumentDetails.vue'
+import DocumentHistory from './DocumentHistory.vue'
 import { documentRelations } from './document-lines'
 import { formSections } from '@/utils/form-layout'
 import { useRoute, useRouter } from 'vue-router'
