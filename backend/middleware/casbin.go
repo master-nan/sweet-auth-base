@@ -172,7 +172,7 @@ func allowControllerScopedPermissionRoute(obj, act string) bool {
 		return act == "POST"
 	case "/admin/generalization/detail/code/:code/:id":
 		return act == "GET"
-	case "/admin/generalization/create":
+	case "/admin/generalization/create", "/admin/generalization/import":
 		return act == "POST"
 	case "/admin/generalization/update":
 		return act == "PUT"

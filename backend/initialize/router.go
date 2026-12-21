@@ -396,6 +396,7 @@ func InitRouter(app *App) *gin.Engine {
 		adminGroup.DELETE("/generalization/delete", app.GeneralizationController.Delete)
 		adminGroup.DELETE("/generalization/batch-delete", app.GeneralizationController.BatchDelete)
 		adminGroup.POST("/generalization/export", app.GeneralizationController.Export)
+		adminGroup.POST("/generalization/import", app.GeneralizationController.ImportExcel)
 
 		// 报表
 		adminGroup.POST("/report/query", app.ReportController.QueryReportDefinitions)

@@ -11,6 +11,9 @@
       min-height="calc(100vh - 132px)"
     >
       <template #master-actions>
+        <q-btn v-if="canImportExcel || canExportExcel" outline color="primary" icon="import_export" label="Excel" :disable="loading" @click="showExcel = true">
+          <q-tooltip>{{ t('excel.title') }}</q-tooltip>
+        </q-btn>
         <q-btn
           v-for="btn in topButtons"
           :key="btn.id || btn.code"
@@ -487,6 +490,9 @@
           </template>
 
           <template #right-actions>
+            <q-btn v-if="canImportExcel || canExportExcel" outline color="primary" icon="import_export" label="Excel" :disable="loading" @click="showExcel = true">
+              <q-tooltip>{{ t('excel.title') }}</q-tooltip>
+            </q-btn>
             <q-btn
               v-for="btn in topButtons"
               :key="btn.id || btn.code"
@@ -546,6 +552,19 @@
         </div>
       </template>
     </q-table>
+
+    <excel-transfer
+      v-if="showExcel && currentTable"
+      :key="currentTable.table_code"
+      :table-code="currentTable.table_code"
+      :table-name="currentTable.table_name"
+      :menu-id="resolveMenuId()"
+      :query="query"
+      :can-import="canImportExcel"
+      :can-export="canExportExcel"
+      @close="showExcel = false"
+      @imported="fetchData"
+    />
 
     <advanced-query
       v-model="showAdvancedQuery"
@@ -622,6 +641,7 @@ defineOptions({ name: 'generalization_page' })
 import BaseContent from '@/components/BaseContent/BaseContent.vue'
 import MasterDetailPage from '@/components/MasterDetail/MasterDetailPage.vue'
 import DocumentHistory from '@/pages/detail/DocumentHistory.vue'
+import ExcelTransfer from './ExcelTransfer.vue'
 import StandardTableToolbar from '@/components/Table/StandardTableToolbar.vue'
 import TableColumnSelector from '@/components/Table/TableColumnSelector.vue'
 import { defaultColumns, listColumns, pageCsv, reconcileList } from './list-view'
@@ -686,7 +706,7 @@ import {
   sanitizeQueryExpressions,
 } from '@/utils/query-state'
 import { findMenuById, findMenuByTableCode, toPositiveMenuId } from '@/utils/menu-context'
-import { isPageButton } from '@/utils/menu-button'
+import { hasButtonActionCapability, isPageButton } from '@/utils/menu-button'
 import { useConfirmDialog } from '@/composables/confirm-dialog'
 import { parseParamsSchema } from '@/utils/params-schema'
 
@@ -804,6 +824,17 @@ const visibleMenuButtons = computed(() => {
     .slice()
     .sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
 })
+
+const showExcel = ref(false)
+const canImportExcel = computed(() =>
+  hasButtonActionCapability(menuButtons.value, SysMenuButtonEventAction.CREATE) &&
+  menuButtons.value.some(
+    (btn) => btn.event_action === String(SysMenuButtonEventAction.QUERY) && btn.state !== false && !btn.is_disabled,
+  ),
+)
+const canExportExcel = computed(() =>
+  hasButtonActionCapability(menuButtons.value, SysMenuButtonEventAction.EXPORT),
+)
 
 const topButtons = computed(() =>
   visibleMenuButtons.value.filter((btn) => btn.position === SysMenuButtonPosition.TOP),

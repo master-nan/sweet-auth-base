@@ -7,6 +7,17 @@ import (
 	"testing"
 )
 
+func TestExcelAuditOmitsSamplesAndWorkbook(t *testing.T) {
+	for _, action := range []string{"lowcode_excel_inspect", "lowcode_excel_export", "lowcode_excel_template"} {
+		if got := auditResponsePayload(action, "/admin/generalization/import", "private"); got != "" {
+			t.Fatalf("unexpected audit body %q", got)
+		}
+	}
+	if got := auditResponsePayload("lowcode_query", "/admin/generalization/query/code/demo", "normal"); got != "normal" {
+		t.Fatal(got)
+	}
+}
+
 func TestClassifyAccessAuditLowCodeOperations(t *testing.T) {
 	tests := []struct {
 		name     string

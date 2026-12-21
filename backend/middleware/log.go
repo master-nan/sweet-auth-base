@@ -117,7 +117,7 @@ func LogHandler(logService accessLogWriter) gin.HandlerFunc {
 			DurationMs:   duration.Milliseconds(),
 			Body:         sanitizeAccessLogPayload(c.Request.URL.Path, string(bodyStr)),
 			Query:        sanitizeAccessLogPayload(c.Request.URL.Path, string(queryStr)),
-			Response:     sanitizeAccessLogPayload(c.Request.URL.Path, responseBody),
+			Response:     auditResponsePayload(meta.Action, c.Request.URL.Path, responseBody),
 		}
 		if !AccessAuditPersisted(c) {
 			writeContext, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), accessLogWriteTimeout)
@@ -164,6 +164,14 @@ func currentAccessLogUser(c *gin.Context) (int, string) {
 		return 0, ""
 	}
 	return user.Id, user.UserName
+}
+
+// Do not persist workbook bytes or a sample of user-uploaded data in access logs.
+func auditResponsePayload(action, path, body string) string {
+	if strings.HasPrefix(action, "lowcode_excel_") {
+		return ""
+	}
+	return sanitizeAccessLogPayload(path, body)
 }
 
 func shouldCaptureRequestBody(c *gin.Context) bool {

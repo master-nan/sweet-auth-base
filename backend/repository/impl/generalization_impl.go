@@ -253,12 +253,20 @@ func (g *GeneralizationRepositoryImpl) DocumentRowCount(ctx context.Context, tab
 }
 
 func (g *GeneralizationRepositoryImpl) DocumentRows(ctx context.Context, table model.SysTable, key string, value interface{}, permission repository.GeneralizationPermission) ([]map[string]interface{}, error) {
+	return g.documentRows(ctx, table, key, value, permission, -1)
+}
+
+func (g *GeneralizationRepositoryImpl) ExportDocumentRows(ctx context.Context, table model.SysTable, key string, values []any, permission repository.GeneralizationPermission, limit int) ([]map[string]any, error) {
+	return g.documentRows(ctx, table, key, values, permission, limit)
+}
+
+func (g *GeneralizationRepositoryImpl) documentRows(ctx context.Context, table model.SysTable, key string, value any, permission repository.GeneralizationPermission, limit int) ([]map[string]any, error) {
 	query, err := util.ApplyGeneralizationPermission(activeRowQuery(g.db.WithContext(ctx).Table(table.TableCode), table), permission, table)
 	if err != nil {
 		return nil, err
 	}
 	rows := []map[string]interface{}{}
-	err = query.Select(strings.Join(detailSelectParts(table), ",")).Where(map[string]interface{}{key: value}).Order("id ASC").Find(&rows).Error
+	err = query.Select(strings.Join(detailSelectParts(table), ",")).Where(map[string]interface{}{key: value}).Order("id ASC").Limit(limit).Find(&rows).Error
 	for i := range rows {
 		rows[i] = normalizeGeneralizationRecord(rows[i])
 	}

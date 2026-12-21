@@ -586,6 +586,11 @@ func (gc *GeneralizationController) Export(ctx *gin.Context) {
 	if data.Num <= 0 || data.Num > 10000 {
 		data.Num = 10000
 	}
+	xlsx := ctx.Query("format") == "xlsx"
+	if xlsx {
+		data.Page = 1
+		data.Num = service.ExcelMasterLimit
+	}
 	result, err := gc.generalizationService.QueryWithDataPermission(
 		ctx.Request.Context(),
 		&data,
@@ -594,6 +599,20 @@ func (gc *GeneralizationController) Export(ctx *gin.Context) {
 	)
 	if err != nil {
 		_ = ctx.Error(err)
+		return
+	}
+	if xlsx {
+		if result.Total > len(result.Data) {
+			_ = ctx.Error(myerrors.NewValidationError("Excel 最多导出 500 张主单，请缩小查询范围"))
+			return
+		}
+		targets, err := gc.excelTargets(ctx, table, menuId, true)
+		if err != nil {
+			_ = ctx.Error(err)
+			return
+		}
+		content, err := gc.generalizationService.ExportExcel(ctx.Request.Context(), targets, result.Data)
+		sendExcel(ctx, table.TableCode, content, err)
 		return
 	}
 	content, err := buildGeneralizationCSV(table, result.Data)

@@ -21,6 +21,14 @@ type DocumentSection struct {
 	Changes  request.DocumentChanges
 }
 
+// Retain the offending detail index for batch import without exposing row values.
+type documentInsertError struct {
+	relationID, index int
+	error
+}
+
+func (e *documentInsertError) Unwrap() error { return e.error }
+
 func (gs *GeneralizationService) ResolveDocumentSection(ctx context.Context, master model.SysTable, relationID int) (DocumentSection, error) {
 	for _, relation := range master.TableRelations {
 		if relation.Id != relationID || relation.DocumentTab == "" || relation.RelationType != enum.OneToMany {
@@ -200,10 +208,10 @@ func (gs *GeneralizationService) saveDocumentSection(ctx context.Context, record
 		history.record(section, id, before, after)
 		return nil
 	}
-	for _, row := range changes.Added {
+	for i, row := range changes.Added {
 		id, err := gs.createRow(ctx, child, row, linked)
 		if err != nil {
-			return err
+			return &documentInsertError{relation.Id, i, err}
 		}
 		if err := recordSaved(id, nil); err != nil {
 			return err

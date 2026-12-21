@@ -594,6 +594,7 @@ func strictCoverageException(route auditedRoute) bool {
 		{path: "/admin/generalization/query/code/:code", method: "POST"}:          {},
 		{path: "/admin/generalization/detail/code/:code/:id", method: "GET"}:      {},
 		{path: "/admin/generalization/create", method: "POST"}:                    {},
+		{path: "/admin/generalization/import", method: "POST"}:                    {},
 		{path: "/admin/generalization/update", method: "PUT"}:                     {},
 		{path: "/admin/generalization/delete", method: "DELETE"}:                  {},
 	}

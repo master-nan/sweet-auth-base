@@ -70,6 +70,7 @@ func TestCasbinHandlerAllowsAuthenticatedCommonRouteWithoutPolicy(t *testing.T) 
 	}{
 		{method: http.MethodGet, path: "/admin/menu/my"},
 		{method: http.MethodGet, path: "/admin/runtime/document-tasks"},
+		{method: http.MethodPost, path: "/admin/generalization/import"},
 		{method: http.MethodGet, path: "/admin/runtime/dict/:code"},
 		{method: http.MethodGet, path: "/admin/runtime/table/:code"},
 		{method: http.MethodGet, path: "/admin/runtime/query-scopes/:scope"},
