@@ -1326,7 +1326,7 @@ const shouldOpenRecordFormPage = (mode: 'create' | 'edit' | 'copy') => {
 }
 
 const shouldOpenRecordDetailPage = () => {
-  if (hasDocumentTabs.value) return true
+  if (hasDocumentTabs.value || currentTable.value?.form_layout?.flow?.enabled) return true
   const openMode = currentTable.value?.detail_open_mode || SysDetailOpenMode.AUTO
   return openMode !== SysDetailOpenMode.DIALOG
 }

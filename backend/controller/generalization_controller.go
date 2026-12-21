@@ -387,6 +387,32 @@ func (gc *GeneralizationController) Update(ctx *gin.Context) {
 		_ = ctx.Error(err)
 		return
 	}
+	if data.Transition != nil {
+		if len(data.Data) > 0 || data.Details != nil {
+			_ = ctx.Error(myerrors.ErrParamInvalid)
+			return
+		}
+		user := ctx.MustGet("user").(model.SysUser)
+		err = gc.generalizationService.TransitionDocument(ctx.Request.Context(), table, data.Id, *data.Transition, data.ConfirmWarnings, func(code, child string) error {
+			ok, err := gc.sysMenuService.CanTransitionDocument(user.Id, menuId, code)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return myerrors.ErrPermissionDenied
+			}
+			if child != "" {
+				_, err = gc.resolveLowCodeMenuIdByActions(ctx, child, enum.ButtonActionDetail, enum.ButtonActionUpdate)
+			}
+			return err
+		})
+		if err != nil {
+			_ = ctx.Error(err)
+			return
+		}
+		resp.SetData(true)
+		return
+	}
 	if data.Details != nil || table.FormLayout != nil && len(table.FormLayout.Rules) > 0 {
 		gc.saveDocument(ctx, resp, table, data.Id, data.Data, data.Details, data.ConfirmWarnings)
 		return

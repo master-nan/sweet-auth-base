@@ -42,7 +42,7 @@
             <div class="event-info">
               <div>
                 <strong>{{ event.actor }}</strong>
-                {{ event.created ? t('history.created') : t('history.edited') }}
+                {{ event.changes[0]?.transition || (event.created ? t('history.created') : t('history.edited')) }}
               </div>
               <time>{{ event.time }}</time>
             </div>

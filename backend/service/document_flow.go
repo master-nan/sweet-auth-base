@@ -1,0 +1,123 @@
+package service
+
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+
+	"backend/dto/request"
+	"backend/enum"
+	myerrors "backend/internal/errors"
+	"backend/internal/metadata"
+	"backend/model"
+)
+
+func activeFlow(table model.SysTable) *model.DocumentFlow {
+	if table.FormLayout == nil || table.FormLayout.Flow == nil || !table.FormLayout.Flow.Enabled {
+		return nil
+	}
+	return table.FormLayout.Flow
+}
+
+// Configuration and runtime share validation so deleted or repurposed fields
+// cannot turn a status action into a write to a different business column.
+func validateDocumentFlow(flow *model.DocumentFlow, table metadata.TableMetadata, children map[int]metadata.TableMetadata) (string, error) {
+	if flow == nil || (!flow.Enabled && flow.FieldID == 0 && len(flow.Actions) == 0 && flow.Initial == "") {
+		return "", nil
+	}
+	f := ruleField(table, flow.FieldID)
+	if f.ID == 0 || !f.InsertVisible || !f.UpdateVisible || !f.DetailVisible || f.InsertReadonly || f.UpdateReadonly ||
+		f.Relation != nil || f.StorageType != enum.VarcharFieldType || f.UIComponent != enum.InputType ||
+		(f.Category != "" && f.Category != enum.NormalField) {
+		return "", myerrors.NewValidationError("流转状态必须使用新增、编辑可写且详情可见的普通文本字段")
+	}
+	tabs := map[int]bool{}
+	for _, rel := range table.Relations {
+		if rel.DocumentTab == "" || rel.TableID != table.ID || rel.RelationType != enum.OneToMany {
+			continue
+		}
+		if rel.ReferenceKey == f.Code {
+			return "", myerrors.NewValidationError("流转状态不能作为明细关联键")
+		}
+		tabs[rel.ID] = children == nil || children[rel.ID].ID == rel.RelatedTableID
+	}
+	valid := func(s string, limit int) bool {
+		return s != "" && strings.TrimSpace(s) == s && utf8.RuneCountInString(s) <= limit
+	}
+	limit := 128
+	if f.Length > 0 {
+		limit = min(limit, f.Length)
+	}
+	if !valid(flow.Initial, limit) || len(flow.Actions) == 0 || len(flow.Actions) > 32 {
+		return "", myerrors.NewValidationError("请填写有效初始状态并配置 1 至 32 个动作")
+	}
+	names := map[string]bool{}
+	initialAction := false
+	for _, a := range flow.Actions {
+		if !valid(a.Name, 64) || names[a.Name] || !valid(a.From, limit) || !valid(a.To, limit) || a.From == a.To {
+			return "", myerrors.NewValidationError("动作名称须唯一，来源和目标状态须有效且不同")
+		}
+		if a.ButtonCode != "" && !valid(a.ButtonCode, 128) || a.RequireID != 0 && !tabs[a.RequireID] {
+			return "", myerrors.NewValidationError(a.Name + "：请核对权限编码和必需明细")
+		}
+		names[a.Name] = true
+		initialAction = initialAction || a.From == flow.Initial
+	}
+	if !initialAction {
+		return "", myerrors.NewValidationError("初始状态至少需要一个可执行动作")
+	}
+	return f.Code, nil
+}
+
+type documentAction struct {
+	step     model.DocumentAction
+	required *DocumentSection
+}
+
+func (gs *GeneralizationService) TransitionDocument(ctx context.Context, table model.SysTable, id int, req request.DocumentTransition, confirmed bool, authorize func(buttonCode, childCode string) error) error {
+	flow := activeFlow(table)
+	stale := myerrors.NewValidationError("流转动作或状态已变化，请刷新单据")
+	if id <= 0 || flow == nil || req.FieldID != flow.FieldID {
+		return stale
+	}
+	for _, step := range flow.Actions {
+		if step.Name != req.Name || step.From != req.From || step.To != req.To {
+			continue
+		}
+		action := documentAction{step: step}
+		child := ""
+		if step.RequireID != 0 {
+			section, err := gs.ResolveDocumentSection(ctx, table, step.RequireID)
+			if err != nil {
+				return err
+			}
+			action.required = &section
+			child = section.Table.TableCode
+		}
+		if authorize == nil {
+			return myerrors.ErrPermissionDenied
+		}
+		if err := authorize(step.ButtonCode, child); err != nil {
+			return err
+		}
+		_, err := gs.saveDocument(ctx, table, id, nil, nil, confirmed, &action)
+		return err
+	}
+	return stale
+}
+
+func (gs *GeneralizationService) checkDocumentAction(ctx context.Context, action *documentAction, original map[string]any, code string) error {
+	if original[code] != action.step.From {
+		return myerrors.NewValidationError("单据状态已变化，请刷新后再操作")
+	}
+	if action.required != nil {
+		rows, err := gs.ReadDocumentRows(ctx, *action.required, original, false)
+		if err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return myerrors.NewValidationError(action.step.Name + "：至少需要一行可见的" + action.required.Relation.DocumentTab)
+		}
+	}
+	return nil
+}

@@ -17,6 +17,7 @@
           <q-tab name="list" icon="view_list" :label="t('listStudio.title')" />
           <q-tab name="design" icon="view_quilt" :label="t('studio.design')" />
           <q-tab name="rules" icon="account_tree" :label="t('rules.title')" />
+          <q-tab name="flow" icon="alt_route" :label="t('flow.title')" />
         </q-tabs>
         <span v-else class="muted">{{ t('studio.sample') }}</span>
         <q-space />
@@ -99,6 +100,14 @@
           :preview="preview"
           @change="updateList"
           @field="emit('field', $event, tableCode)"
+        />
+        <document-flow-studio
+          v-else-if="mode === 'flow'"
+          :table="table"
+          :tabs="tabs"
+          :flow="layout.flow"
+          :rules="layout.rules ?? []"
+          @change="setFlow"
         />
         <document-rule-studio
           v-else-if="mode === 'rules'"
@@ -712,6 +721,8 @@ import OrderButtons from './OrderButtons.vue'
 import FormDesignLines from './FormDesignLines.vue'
 import FormDesignInput from './FormDesignInput.vue'
 import DocumentRuleStudio from './DocumentRuleStudio.vue'
+import DocumentFlowStudio from './DocumentFlowStudio.vue'
+import type { DocumentFlow } from '@/api/services/sys-table'
 import { runDocumentRules, type RuleGroup } from '@/pages/detail/document-rules'
 
 const props = defineProps<{ tableCode: string; initialMode?: DesignerMode; initialDetail?: boolean }>()
@@ -754,6 +765,11 @@ function openRule(index: number) {
   ruleIndex.value = index
   mode.value = 'rules'
 }
+function setFlow(flow: DocumentFlow) {
+  change(() => {
+    layout.value.flow = flow
+  })
+}
 function setRules(rules: DocumentRule[]) {
   change(() => {
     layout.value.rules = rules
@@ -795,7 +811,13 @@ const configFields = computed(() =>
 const visible = computed(() =>
   (table.value?.table_fields ?? [])
     .filter((f) => fieldAccess(f, scene.value) !== 'hidden')
-    .map((f) => ({ ...f, ...draft.value.widths.find((w) => w.field_id === f.id) })),
+    .map((f) => ({
+      ...f,
+      ...draft.value.widths.find((w) => w.field_id === f.id),
+      ...(layout.value.flow?.enabled && layout.value.flow.field_id === f.id
+        ? { is_insert_readonly: true, is_update_readonly: true }
+        : {}),
+    })),
 )
 const groups = computed(() => formSections(visible.value, layout.value, t('ui.basicInfo'), true))
 const field = computed(() => visible.value.find((f) => f.id === fieldId.value))
@@ -919,6 +941,9 @@ watch(mode, () => {
   folded.value.clear()
   previewColumns.value = layout.value.columns
   values.value = {}
+  const flow = layout.value.flow
+  const status = visible.value.find(f => flow?.enabled && f.id === flow.field_id)
+  if (status && flow) values.value[status.field_code] = flow.initial
   drawer.value = false
 })
 function change(fn: () => void) {

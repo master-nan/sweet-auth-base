@@ -21,6 +21,7 @@ const historyPageSize = 20
 type documentChanges []storedRowChange
 
 type storedRowChange struct {
+	Transition   string `json:",omitempty"`
 	TableID      int
 	RelationID   int
 	ForeignKey   string
@@ -130,11 +131,12 @@ type historyEvent struct {
 }
 
 type historyRow struct {
-	Tab    string              `json:"tab"`
-	Label  string              `json:"label,omitempty"`
-	RowID  int                 `json:"row_id,string"`
-	Action string              `json:"action"`
-	Fields []historyFieldValue `json:"fields"`
+	Transition string              `json:"transition,omitempty"`
+	Tab        string              `json:"tab"`
+	Label      string              `json:"label,omitempty"`
+	RowID      int                 `json:"row_id,string"`
+	Action     string              `json:"action"`
+	Fields     []historyFieldValue `json:"fields"`
 }
 
 type historyFieldValue struct {
@@ -165,7 +167,7 @@ func (scope historyScope) project(row storedRowChange) historyRow {
 		(scope.allowed != nil && !scope.allowed[row.RowID]) {
 		return historyRow{}
 	}
-	out := historyRow{Tab: rel.DocumentTab, RowID: row.RowID, Action: row.Action}
+	out := historyRow{Tab: rel.DocumentTab, RowID: row.RowID, Action: row.Action, Transition: row.Transition}
 	if label := row.Label; label != nil && label.After != nil {
 		if f, ok := scope.fields[label.Code]; ok && f.Id == label.ID {
 			out.Label = *label.After

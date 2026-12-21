@@ -21,12 +21,18 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 		return err
 	}
 	if table.FormLayout != nil {
+		if edit.Layout.Flow == nil {
+			edit.Layout.Flow = table.FormLayout.Flow
+		}
 		if edit.Layout.Rules == nil {
 			edit.Layout.Rules = table.FormLayout.Rules
 		}
 		if edit.Layout.ListView == nil {
 			edit.Layout.ListView = table.FormLayout.ListView
 		}
+	}
+	if flow := edit.Layout.Flow; flow != nil && !flow.Enabled && flow.FieldID == 0 && len(flow.Actions) == 0 && flow.Initial == "" {
+		edit.Layout.Flow = nil
 	}
 	if err := validateFormLayout(edit, metadata.ProjectTable(table), func(childID int) (metadata.TableMetadata, error) {
 		child, err := s.sysTableRepo.GetTableById(ctx, childID)
@@ -130,6 +136,9 @@ func validateFormLayout(edit *request.FormLayoutEdit, table metadata.TableMetada
 			}
 			delete(columns, id)
 		}
+	}
+	if _, err := validateDocumentFlow(layout.Flow, table, children); err != nil {
+		return err
 	}
 	return validateDocumentRules(layout.Rules, table, children)
 }

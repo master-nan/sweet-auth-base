@@ -28,6 +28,14 @@
       <span v-if="isAudit && recordId">#{{ recordId }}</span>
     </template>
     <template #actions>
+      <document-actions
+        v-if="source === 'generalization' && !isAudit && record && table?.form_layout?.flow?.enabled && currentMenu && !loadError"
+        :table="table"
+        :record="record"
+        :record-id="recordId"
+        :menu="currentMenu"
+        @refresh="loadDetail"
+      />
       <document-history
         v-if="source === 'generalization' && !isAudit && record && !loadError"
         :table-code="tableCode"
@@ -183,6 +191,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import DocumentDetails from './DocumentDetails.vue'
 import DocumentHistory from './DocumentHistory.vue'
+import DocumentActions from './DocumentActions.vue'
 import { documentRelations } from './document-lines'
 import { formSections } from '@/utils/form-layout'
 import { useRoute, useRouter } from 'vue-router'

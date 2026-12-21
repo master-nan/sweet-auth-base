@@ -102,6 +102,18 @@ func (a designSnapshot) values() (map[versionKey]string, map[string]string) {
 			put("list", c.Code, "summary", c.Summary)
 		}
 	}
+	if flow := a.Layout.Flow; flow != nil {
+		put("flow", a.Table, "enabled", flow.Enabled)
+		put("flow", a.Table, "field", ref(flow.FieldID))
+		put("flow", a.Table, "initial", flow.Initial)
+		for i, action := range flow.Actions {
+			key := fmt.Sprintf("#%02d · %s", i+1, action.Name)
+			put("flow", key, "from", action.From)
+			put("flow", key, "to", action.To)
+			put("flow", key, "tab", ref(action.RequireID))
+			put("flow", key, "button_code", action.ButtonCode)
+		}
+	}
 	for i, r := range a.Layout.Rules {
 		key := fmt.Sprintf("#%02d · %s", i+1, r.Name)
 		for prop, value := range map[string]any{"kind": r.Kind, "enabled": r.Enabled, "source": ref(r.SourceID), "tab": ref(r.RelationID), "field": ref(r.FieldID), "match": r.Match, "left": ref(r.LeftID), "right": ref(r.RightID), "metric": r.Metric, "operation": r.Operation, "precision": r.Precision, "position": r.Position, "scenes": strings.Join(r.Scenes, ", "), "message": r.Message} {

@@ -17,11 +17,20 @@ type GeneralizationCreateReq struct {
 	MenuId          int                    `json:"menu_id"`
 }
 
+// DocumentTransition identifies the action the user confirmed, not a client-defined write.
+type DocumentTransition struct {
+	FieldID int    `json:"field_id" binding:"required"`
+	Name    string `json:"name" binding:"required"`
+	From    string `json:"from" binding:"required"`
+	To      string `json:"to" binding:"required"`
+}
+
 // GeneralizationUpdateReq 通用更新请求
 // id 必填
 // table_code 必填
 // data 必填
 type GeneralizationUpdateReq struct {
+	Transition      *DocumentTransition    `json:"transition,omitempty"`
 	ConfirmWarnings bool                   `json:"confirm_warnings"`
 	Details         []DocumentChanges      `json:"details"`
 	Id              int                    `json:"id" binding:"required"`

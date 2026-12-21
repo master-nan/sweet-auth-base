@@ -488,6 +488,28 @@ func (s *SysMenuService) HasUserMenuButtonAction(userId, menuId int, action stri
 	if !ok {
 		return false, nil
 	}
+	return s.matchUserMenuButtons(userId, menuId, func(button model.SysMenuButton) bool {
+		return menuButtonAllowsAction(button, menuId, targetAction)
+	})
+}
+
+// File API grants can also carry "update" or "detail"; they are not page actions.
+func (s *SysMenuService) CanTransitionDocument(userId, menuId int, extra string) (bool, error) {
+	detail, update, granted := false, false, extra == ""
+	return s.matchUserMenuButtons(userId, menuId, func(button model.SysMenuButton) bool {
+		if button.MenuId != menuId || !button.State || button.IsDisabled {
+			return false
+		}
+		granted = granted || button.Code == extra
+		if button.IsButton && !button.IsHidden {
+			detail = detail || menuButtonAllowsAction(button, menuId, enum.ButtonActionDetail)
+			update = update || menuButtonAllowsAction(button, menuId, enum.ButtonActionUpdate)
+		}
+		return detail && update && granted
+	})
+}
+
+func (s *SysMenuService) matchUserMenuButtons(userId, menuId int, match func(model.SysMenuButton) bool) (bool, error) {
 	roleIds, err := s.getUserRoleIds(userId)
 	if err != nil || len(roleIds) == 0 {
 		return false, err
@@ -519,7 +541,7 @@ func (s *SysMenuService) HasUserMenuButtonAction(userId, menuId int, action stri
 		return false, err
 	}
 	for _, button := range buttons {
-		if menuButtonAllowsAction(button, menuId, targetAction) {
+		if match(button) {
 			return true, nil
 		}
 	}

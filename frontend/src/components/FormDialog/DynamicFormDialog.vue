@@ -333,8 +333,15 @@ function selectFormColumns(count: FormColumnCount) {
   if (columnPreferenceKey.value) LocalStorage.set(columnPreferenceKey.value, count)
 }
 
-const access = (field: TableField) =>
-  fieldAccess(field, props.inlineScene ?? (props.layout && isReadonly.value ? 'detail' : isEdit.value ? 'update' : 'insert'), isReadonly.value)
+const flowField = computed(() => {
+  const flow = props.layout?.flow
+  return flow?.enabled ? props.fields.find(field => field.id === flow.field_id) : undefined
+})
+const access = (field: TableField) => {
+  const scene = props.inlineScene ?? (props.layout && isReadonly.value ? 'detail' : isEdit.value ? 'update' : 'insert')
+  const mode = fieldAccess(field, scene, isReadonly.value)
+  return mode === 'editable' && flowField.value?.id === field.id ? 'readonly' : mode
+}
 const currentRecordId = computed(() => Number(formData.value.id || props.editData?.id || 0))
 const formRef = ref<QForm>()
 const headerOpen = ref(true)
@@ -1216,6 +1223,9 @@ const initFormData = () => {
       }
     })
   }
+  if (!isEdit.value && flowField.value) {
+    formData.value[flowField.value.field_code] = props.layout?.flow?.initial
+  }
   normalizeOrganizationSelectorFormFields()
   normalizeBooleanFormFields()
   loadingData.value = false
@@ -1747,6 +1757,7 @@ const submitForm = async () => {
   normalizeBooleanFormFields()
   // 通过事件发射表单数据，让父组件决定如何处理
   const data = { ...formData.value }
+  if (flowField.value) delete data[flowField.value.field_code]
   for (const field of props.fields) {
     if (field.is_insert_readonly || field.is_update_readonly) {
       if (access(field) !== 'editable') delete data[field.field_code]

@@ -150,11 +150,27 @@ type SysRoleMenuButton struct {
 
 // FormLayout 的列表视图只对字段配置允许的列做展示设置。
 type FormLayout struct {
+	Flow     *DocumentFlow  `json:"flow,omitempty"`
 	ListView *ListView      `json:"list_view,omitempty"`
 	Columns  int            `json:"columns"`
 	Sections []FormSection  `json:"sections"`
 	Tabs     []FormTab      `json:"tabs"`
 	Rules    []DocumentRule `json:"rules,omitempty"`
+}
+
+type DocumentFlow struct {
+	Enabled bool             `json:"enabled"`
+	FieldID int              `json:"field_id"`
+	Initial string           `json:"initial"`
+	Actions []DocumentAction `json:"actions"`
+}
+
+type DocumentAction struct {
+	Name       string `json:"name"`
+	From       string `json:"from"`
+	To         string `json:"to"`
+	RequireID  int    `json:"require_id,omitempty"`
+	ButtonCode string `json:"button_code,omitempty"`
 }
 
 // ListView uses field codes scoped to this table, never display labels or SQL.

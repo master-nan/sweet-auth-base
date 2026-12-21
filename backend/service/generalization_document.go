@@ -4,6 +4,7 @@ import (
 	"backend/dto/request"
 	"backend/enum"
 	myerrors "backend/internal/errors"
+	"backend/internal/metadata"
 	"backend/internal/security"
 	"backend/model"
 	"backend/repository"
@@ -73,6 +74,10 @@ func (gs *GeneralizationService) SaveDocument(ctx context.Context, table model.S
 }
 
 func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, table model.SysTable, id int, data map[string]interface{}, sections []DocumentSection, confirmed bool) (int, error) {
+	return gs.saveDocument(ctx, table, id, data, sections, confirmed, nil)
+}
+
+func (gs *GeneralizationService) saveDocument(ctx context.Context, table model.SysTable, id int, data map[string]interface{}, sections []DocumentSection, confirmed bool, action *documentAction) (int, error) {
 	repo, ok := gs.generalizationRepo.(repository.DocumentRepository)
 	if !ok {
 		return 0, myerrors.ErrDataPermissionRuntimeFailed
@@ -81,12 +86,29 @@ func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, tabl
 	if err != nil {
 		return 0, err
 	}
+	flow := activeFlow(table)
+	var status string
+	if flow != nil {
+		status, err = validateDocumentFlow(flow, metadata.ProjectTable(table), nil)
+		if err != nil {
+			return 0, err
+		}
+	}
 	err = RunInTransaction(ctx, repo.DBWithContext(ctx), func(tx *gorm.DB) error {
 		records := repo.WithDocumentDB(tx)
 		service := *gs
 		service.generalizationRepo, service.permissionRepo = records, records
 		var before map[string]any
 		if id == 0 {
+			if flow != nil {
+				if value, ok := data[status]; ok && value != flow.Initial {
+					return myerrors.NewValidationError("新增单据必须使用初始状态")
+				}
+				input := map[string]any{}
+				maps.Copy(input, data)
+				input[status] = flow.Initial
+				data = input
+			}
 			newID, err := service.createRow(ctx, table, data, nil)
 			if err != nil {
 				return err
@@ -94,7 +116,7 @@ func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, tabl
 			id = newID
 		} else {
 			operation := model.DataPermissionOperationDetail
-			if sections == nil && len(rules.active) == 0 {
+			if sections == nil && len(rules.active) == 0 && action == nil {
 				operation = model.DataPermissionOperationUpdate
 			}
 			access, err := service.ResolveDataPermission(ctx, table, operation)
@@ -106,6 +128,16 @@ func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, tabl
 				return err
 			}
 			before = original
+			if action != nil {
+				if err := service.checkDocumentAction(ctx, action, original, status); err != nil {
+					return err
+				}
+				data = map[string]any{status: action.step.To}
+			} else if flow != nil {
+				if value, ok := data[status]; ok && value != original[status] {
+					return myerrors.NewValidationError("请在单据详情中使用流转动作修改状态")
+				}
+			}
 			for _, relation := range table.TableRelations {
 				if relation.DocumentTab == "" {
 					continue
@@ -125,6 +157,12 @@ func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, tabl
 		}
 		var history documentChanges
 		history.record(DocumentSection{Table: table}, id, before, master)
+		if action != nil {
+			if master[status] != action.step.To || len(history) == 0 {
+				return myerrors.NewValidationError("流转状态写入失败，请检查字段配置")
+			}
+			history[0].Transition = action.step.Name
+		}
 		for _, section := range sections {
 			if err := rules.prepare(ctx, &service, before, master, &section); err != nil {
 				return err
@@ -146,6 +184,9 @@ func (gs *GeneralizationService) SaveDocumentConfirmed(ctx context.Context, tabl
 
 func (gs *GeneralizationService) saveDocumentSection(ctx context.Context, records repository.DocumentRepository, section DocumentSection, master map[string]interface{}, history *documentChanges) error {
 	relation, child, changes := section.Relation, section.Table, section.Changes
+	if activeFlow(child) != nil && len(changes.Added)+len(changes.Updated)+len(changes.Deleted) > 0 {
+		return myerrors.NewValidationError("明细已启用独立流转，请从该单据入口操作")
+	}
 	key := master[relation.ReferenceKey]
 	if key == nil || key == "" {
 		return myerrors.NewValidationError("主表关联字段不能为空")

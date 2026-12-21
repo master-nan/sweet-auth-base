@@ -207,6 +207,16 @@ export function designDiff(review: DesignReview, incoming: DesignPackage, label:
             ' · ' +
             (t.field_ids ?? []).map((f) => child(t.relation_id, f)).join(', '),
         )
+      case 'flow': {
+        const flow = layout?.flow
+        if (!flow?.field_id) return []
+        return [
+          [field(flow.field_id), flow.initial, !flow.enabled && label('disabled')].filter(Boolean).join(' · '),
+          ...flow.actions.map((a) =>
+            [a.name, a.from + ' → ' + a.to, a.require_id && name(a.require_id), a.button_code].filter(Boolean).join(' · '),
+          ),
+        ]
+      }
       case 'rules':
         return (layout?.rules ?? []).map(summary)
     }

@@ -17,6 +17,7 @@ export interface DocumentHistoryEvent {
   changes: {
     tab: string
     label?: string
+    transition?: string
     row_id: string
     action: 'create' | 'update' | 'delete'
     fields: { name: string; before: string | null; after: string | null }[]
@@ -44,6 +45,7 @@ export interface GeneralizationCreateReq {
 }
 
 export interface GeneralizationUpdateReq {
+  transition?: { field_id: number; name: string; from: string; to: string }
   confirm_warnings?: boolean
   details?: DocumentChanges[]
   id: number

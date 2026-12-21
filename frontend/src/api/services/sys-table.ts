@@ -172,7 +172,23 @@ export interface ListView {
   dense: boolean
 }
 
+export interface DocumentAction {
+  name: string
+  from: string
+  to: string
+  require_id?: number
+  button_code?: string
+}
+
+export interface DocumentFlow {
+  enabled: boolean
+  field_id: number
+  initial: string
+  actions: DocumentAction[]
+}
+
 export interface FormLayout {
+  flow?: DocumentFlow
   list_view?: ListView
   rules?: DocumentRule[]
   columns: 1 | 2 | 3
@@ -228,7 +244,7 @@ export interface DesignPackage {
   layout: FormLayout | null
 }
 
-export type DesignArea = 'list' | 'form' | 'tabs' | 'widths' | 'rules' | 'fields' | 'relations' | 'menus' | 'buttons'
+export type DesignArea = 'list' | 'form' | 'tabs' | 'widths' | 'rules' | 'flow' | 'fields' | 'relations' | 'menus' | 'buttons'
 
 export interface DesignReview {
   labels: Record<string, string>

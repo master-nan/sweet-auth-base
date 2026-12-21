@@ -111,4 +111,31 @@ func TestResolvePublishedTableMenuRequiresQueryCapability(t *testing.T) {
 	if err != nil || !published || menuID != menu.Id {
 		t.Fatalf("resolved query capability = menu:%d published:%v err:%v", menuID, published, err)
 	}
+
+	t.Run("transition requires page actions and optional code", func(t *testing.T) {
+		add := func(id int, code, action string, hidden bool) {
+			b := model.SysMenuButton{Basic: model.Basic{Id: id, State: true}, MenuId: menu.Id, Name: code, Code: code, EventAction: action, IsButton: true, IsHidden: hidden}
+			testutil.MustCreate(t, db, &b)
+			testutil.MustCreate(t, db, &model.SysRoleMenuButton{RoleId: role.Id, MenuId: menu.Id, ButtonId: id})
+		}
+		check := func(extra string, want bool) {
+			t.Helper()
+			got, err := service.CanTransitionDocument(203, menu.Id, extra)
+			if err != nil || got != want {
+				t.Fatalf("grant %q: got %v, %v", extra, got, err)
+			}
+		}
+		add(205, "view", "detail", false)
+		add(206, "upload", "update", true)
+		check("", false)
+		add(207, "edit", "update", false)
+		check("", true)
+		check("settle", false)
+		add(208, "settle", "custom", true)
+		check("settle", true)
+		if err := db.Model(&model.SysMenuButton{}).Where("id = ?", 208).Update("is_disabled", true).Error; err != nil {
+			t.Fatal(err)
+		}
+		check("settle", false)
+	})
 }

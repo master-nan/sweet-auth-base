@@ -36,6 +36,13 @@ func (s *MetadataRuntimeService) CheckDocumentOwner(ctx context.Context, childID
 		if !t.State || t.FormLayout == nil {
 			continue
 		}
+		if flow := activeFlow(t); flow != nil {
+			for _, action := range flow.Actions {
+				if action.RequireID == link.Id {
+					return myerrors.NewValidationError("明细受单据流转约束，请从主表整单保存")
+				}
+			}
+		}
 		for _, r := range t.FormLayout.Rules {
 			if r.Enabled && ((r.Kind == "lock" && r.RelationID == link.Id) || (r.Kind == "validate" && (r.LeftID == link.Id || r.RightID == link.Id))) {
 				return myerrors.NewValidationError("明细受单据规则约束，请从主表整单保存")
