@@ -103,6 +103,21 @@ beforeEach(() => {
   )
 })
 describe('通用单据明细', () => {
+  it('按子表和行 ID 定位，不将精度丢失的数字或不可见行指向其他行', async () => {
+    mocks.rows.mockResolvedValueOnce({ success: true, data: [{ id: 9007199254740992 }] })
+      .mockResolvedValueOnce({ success: true, data: [{ id: '9007199254740993' }] })
+    const wrapper = render(true)
+    await flushPromises()
+    expect(wrapper.vm.visibleRowIds?.get(1)?.size).toBe(0)
+    wrapper.vm.locate(2, '9007199254740992')
+    await flushPromises()
+    expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(1)
+    wrapper.vm.locate(2, '9007199254740993')
+    await flushPromises()
+    expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(2)
+    expect(wrapper.find('tr[data-line-id="9007199254740993"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
   it('按关联定位但不自动填入空行，仅开放允许新增且未锁定的明细', async () => {
     mocks.rows.mockResolvedValue({ success: true, data: [] })
     const wrapper = render(true)

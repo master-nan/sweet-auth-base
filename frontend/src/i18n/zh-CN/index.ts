@@ -303,6 +303,7 @@ export default {
     warn: '需确认的业务规则', test: '模拟执行', requiredLine: '至少一行{tab}', condition: '执行条件',
   },
   history: {
+    locate: '定位明细',
     title: '操作履历', created: '新建单据', edited: '修改单据', master: '主表',
     create: '新增', update: '修改', delete: '删除', count: '{n} 处变更',
     field: '字段', before: '修改前', after: '修改后', empty: '暂无可见的操作履历',

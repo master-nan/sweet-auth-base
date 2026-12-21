@@ -57,6 +57,10 @@ func TestDocumentHistoryTracksSavedValuesAndCurrentVisibility(t *testing.T) {
 		t.Fatalf("edit, no-op, reject: %+v", items)
 	}
 	changes := items[0].Changes
+	if changes[0].RelationID != 0 || changes[1].RelationID != f.lines.Relation.Id ||
+		changes[2].RelationID != f.lines.Relation.Id || changes[3].RelationID != f.fees.Relation.Id {
+		t.Fatalf("unexpected history relations: %+v", changes)
+	}
 	if *changes[0].Fields[0].Before != "client" || *changes[0].Fields[0].After != "updated" ||
 		changes[1].Action != "update" || len(changes[1].Fields) != 1 || *changes[1].Fields[0].Before != "100.25" || *changes[1].Fields[0].After != "200.50" ||
 		changes[2].Action != "delete" || *changes[2].Fields[0].Before != "remove" || changes[2].Fields[0].After != nil ||

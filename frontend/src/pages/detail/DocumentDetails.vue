@@ -70,7 +70,7 @@
                 </td>
               </tr>
               <template v-for="(line, index) in group.lines" :key="line.key">
-                <tr v-if="readonly">
+                <tr v-if="readonly" tabindex="-1" :data-line-id="line.data.id">
                   <td class="line-number">{{ index + 1 }}</td>
                   <td v-for="field in group.columns" :key="field.field_code" :class="{ numeric: isNumeric(field) }">
                     {{ display(group, field, line.data) }}
@@ -331,10 +331,31 @@ async function compareLatest() {
 // Readiness only describes tabs the current user has actually loaded.
 const visibleLines = computed(() => ready.value ? new Map(groups.value.map(({ relation, lines }) =>
   [relation.id, { tab: relation.document_tab || '', count: lines.length }] as const)) : undefined)
-function locate(id: number) {
+const visibleRowIds = computed(() => {
+  if (!ready.value || !props.readonly) return
+  return new Map(groups.value.map(({ relation, lines }) => [
+    relation.id,
+    new Set(lines.flatMap(({ data }) => {
+      const id = data.id
+      if (typeof id === 'number' && !Number.isSafeInteger(id)) return []
+      return /^[1-9][0-9]*$/.test(String(id)) ? [String(id)] : []
+    })),
+  ] as const))
+})
+function locate(id: number, rowId?: string) {
   if (!visibleLines.value?.has(id)) return
+  if (rowId !== undefined && !visibleRowIds.value?.get(id)?.has(rowId)) return
   active.value = id
   void nextTick(() => {
+    if (active.value !== id) return
+    if (rowId !== undefined) {
+      const row = host.value?.querySelector<HTMLElement>(
+        `[data-relation-id="${id}"] tr[data-line-id="${rowId}"]`,
+      )
+      row?.focus({ preventScroll: true })
+      row?.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'smooth' })
+      return
+    }
     host.value?.querySelector<HTMLElement>('.document-tabs [aria-selected="true"]')?.focus({ preventScroll: true })
     host.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   })
@@ -350,7 +371,7 @@ const fillable = computed(() => {
   }
   return ids
 })
-defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, visibleLines, locate, failure, fillable })
+defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, visibleLines, visibleRowIds, locate, failure, fillable })
 </script>
 
 <style scoped lang="scss">
@@ -419,6 +440,11 @@ defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, vi
   border: 1px solid var(--app-border);
   border-radius: 4px;
   box-shadow: none;
+}
+.document-scroll tr[data-line-id]:focus {
+  outline: 2px solid var(--q-primary);
+  outline-offset: -2px;
+  td { background-color: var(--app-primary-soft); }
 }
 .document-scroll :deep(table) {
   border-collapse: collapse;
@@ -491,6 +517,11 @@ defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, vi
 @media (max-width: 600px) {
   .document-scroll :deep(td:not(.line-number, .line-action, .document-empty)) {
     min-width: 100px;
+  }
+  .is-readonly .document-scroll {
+    :deep(:is(th, td)) { padding-inline: 6px; }
+    :deep(.line-number) { width: 32px; }
+    :deep(td:not(.line-number, .document-empty)) { min-width: 80px; }
   }
 }
 @media (pointer: coarse) {

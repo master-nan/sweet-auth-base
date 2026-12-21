@@ -8,7 +8,7 @@
     :label="t('history.title')"
     @click="open = true"
   />
-  <q-dialog v-model="open" position="right" :aria-label="t('history.title')">
+  <q-dialog v-model="open" position="right" :aria-label="t('history.title')" @hide="afterHide">
     <q-card flat square class="history-panel">
       <header>
         <q-icon name="history" size="23px" color="primary" />
@@ -65,6 +65,16 @@
                     <strong>{{ row.tab || t('history.master') }}</strong>
                     <span v-if="row.label">{{ row.label }}</span>
                     <span v-if="row.tab" class="record-id">#{{ row.row_id }}</span>
+                    <q-btn
+                      v-if="row.relation_id && row.action !== 'delete' && rows?.get(row.relation_id)?.has(row.row_id)"
+                      flat
+                      dense
+                      no-caps
+                      color="primary"
+                      icon="my_location"
+                      :label="t('history.locate')"
+                      @click="locate(row.relation_id, row.row_id)"
+                    />
                   </div>
                 </th>
               </tr>
@@ -125,7 +135,13 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useGeneralizationApi, type DocumentHistoryEvent } from '@/api/services/generalization'
 
-const props = defineProps<{ tableCode: string; masterId: number; menuId?: number }>()
+const props = defineProps<{
+  tableCode: string
+  masterId: number
+  menuId?: number
+  rows?: ReadonlyMap<number, ReadonlySet<string>> | undefined
+}>()
+const emit = defineEmits<{ locate: [relation: number, id: string] }>()
 const { t } = useI18n()
 const api = useGeneralizationApi()
 const sides = ['before', 'after'] as const
@@ -135,6 +151,23 @@ const loading = ref(false)
 const failed = ref(false)
 const next = ref<string>()
 let request = 0
+let target: { relation: number; id: string } | undefined
+
+function locate(relation: number, id: string) {
+  target = { relation, id }
+  open.value = false
+}
+
+// Wait for the drawer to release focus before focusing the row.
+function afterHide() {
+  const row = target
+  target = undefined
+  if (row && props.rows?.get(row.relation)?.has(row.id)) emit('locate', row.relation, row.id)
+}
+
+watch([() => props.tableCode, () => props.masterId, () => props.menuId], () => {
+  target = undefined
+})
 
 function clear() {
   events.value = []

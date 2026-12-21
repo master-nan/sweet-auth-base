@@ -131,6 +131,7 @@ type historyEvent struct {
 }
 
 type historyRow struct {
+	RelationID int                 `json:"relation_id,omitempty"`
 	Transition string              `json:"transition,omitempty"`
 	Tab        string              `json:"tab"`
 	Label      string              `json:"label,omitempty"`
@@ -167,7 +168,7 @@ func (scope historyScope) project(row storedRowChange) historyRow {
 		(scope.allowed != nil && !scope.allowed[row.RowID]) {
 		return historyRow{}
 	}
-	out := historyRow{Tab: rel.DocumentTab, RowID: row.RowID, Action: row.Action, Transition: row.Transition}
+	out := historyRow{RelationID: rel.Id, Tab: rel.DocumentTab, RowID: row.RowID, Action: row.Action, Transition: row.Transition}
 	if label := row.Label; label != nil && label.After != nil {
 		if f, ok := scope.fields[label.Code]; ok && f.Id == label.ID {
 			out.Label = *label.After

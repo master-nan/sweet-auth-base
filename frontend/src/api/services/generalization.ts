@@ -90,6 +90,7 @@ export interface DocumentHistoryEvent {
   time: string
   created: boolean
   changes: {
+    relation_id?: number
     tab: string
     label?: string
     transition?: string

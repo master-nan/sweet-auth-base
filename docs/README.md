@@ -27,6 +27,7 @@
 - [运单办理实测](user-guide/LowCodeManual.md#41-运单办理实测)：从登录、铃铛、处理记录到确认发车和返回待办。
 - [从详情补录明细](user-guide/LowCodeManual.md#42-从详情补录明细)：直接编辑必需子表，保存后回到原单核对。
 - [跨窗口刷新](user-guide/LowCodeManual.md#43-跨窗口刷新)：同一浏览器不同窗口重新查询待办、提醒和铃铛计数。
+- [从履历定位明细](user-guide/LowCodeManual.md#44-从履历定位明细)：从操作记录定位当前详情中对应的子表行。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

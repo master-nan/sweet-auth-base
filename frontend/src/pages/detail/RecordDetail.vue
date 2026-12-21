@@ -12,7 +12,7 @@
 
   <detail-page-shell
     v-else
-    :class="{ 'record-detail-document': documentTabs.length && !table?.form_layout, 'designed-detail': table?.form_layout }"
+    :class="{ 'record-detail-lines': documentTabs.length, 'record-detail-document': documentTabs.length && !table?.form_layout, 'designed-detail': table?.form_layout }"
     :title="pageTitle"
     :icon="sourceIcon"
     :loading="loading"
@@ -42,6 +42,8 @@
       />
       <document-history
         v-if="source === 'generalization' && !isAudit && record && !loadError"
+        :rows="details?.visibleRowIds"
+        @locate="(relation, id) => details?.locate(relation, id)"
         :table-code="tableCode"
         :master-id="recordId"
         :menu-id="resolveDetailMenuId()"
@@ -1057,6 +1059,13 @@ watch(
 </script>
 
 <style scoped lang="scss">
+.record-detail-lines {
+  // Keep the floating scroll control below the last subtotal.
+  :deep(.detail-page-shell__content) { padding-bottom: 56px; }
+  @media (max-width: 720px), (max-height: 550px) {
+    :deep(.detail-page-shell__header) { position: static; }
+  }
+}
 .designed-detail {
   .detail-page-section__head h3 { border-inline-start: 3px solid var(--q-primary); padding-inline-start: 9px; }
   .record-detail-field { background: transparent; border: 0; border-bottom: 1px solid var(--app-border); border-radius: 0; padding: 6px; }

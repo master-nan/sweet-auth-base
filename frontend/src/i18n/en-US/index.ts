@@ -303,6 +303,7 @@ export default {
     warn: 'Rules to acknowledge', test: 'Simulate', requiredLine: 'At least one row in {tab}', condition: 'Requirements',
   },
   history: {
+    locate: 'Locate row',
     title: 'Change history', created: 'Created document', edited: 'Edited document', master: 'Main record',
     create: 'Added', update: 'Edited', delete: 'Deleted', count: 'Changes: {n}',
     field: 'Field', before: 'Before', after: 'After', empty: 'No visible changes yet',
