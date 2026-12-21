@@ -25,6 +25,7 @@
 - [详情办理条件](user-guide/LowCodeManual.md#39-详情办理条件)：在单据详情查看流转前置条件和提醒，点击直达对应明细。
 - [返回原待办](user-guide/LowCodeManual.md#40-返回原待办)：保留办理前的检索条件，返回时重新查询，自动处理空页。
 - [运单办理实测](user-guide/LowCodeManual.md#41-运单办理实测)：从登录、铃铛、处理记录到确认发车和返回待办。
+- [从详情补录明细](user-guide/LowCodeManual.md#42-从详情补录明细)：直接编辑必需子表，保存后回到原单核对。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

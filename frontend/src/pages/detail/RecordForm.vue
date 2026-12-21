@@ -26,6 +26,7 @@
           :relations="table?.table_relations || []"
           :table-code="tableCode"
           :master-id="mode === 'edit' ? recordId : 0"
+          :initial-relation="lineEdit?.relationId"
           :menu-id="resolvedMenuId"
         />
       </template>
@@ -41,7 +42,7 @@
       </template>
       {{ loadError }}
       <template #action>
-        <q-btn flat color="primary" icon="arrow_back" :label="t('ui.backToList')" @click="goBackToList" />
+        <q-btn flat color="primary" icon="arrow_back" :label="t(lineEdit ? 'flow.backDetail' : 'ui.backToList')" @click="goBackToList" />
       </template>
     </q-banner>
   </base-content>
@@ -56,6 +57,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useQuasar } from 'quasar'
 import DocumentDetails from './DocumentDetails.vue'
+import { useLineEdit } from '@/components/Toolbar/task-return'
 import { documentRelations } from './document-lines'
 import { actionBlocked } from './document-flow'
 import { fieldAccess } from '@/utils/field-layout'
@@ -85,6 +87,7 @@ type FormMode = 'create' | 'edit' | 'copy'
 
 const route = useRoute()
 const router = useRouter()
+const lineEdit = useLineEdit()
 const userStore = useUserStore()
 const tagViewStore = useTagViewStore()
 const breadcrumbsStore = useBreadcrumbsStore()
@@ -280,6 +283,7 @@ async function handleSubmit(formPayload: {
   id?: number
 }) {
   if (!tableCode.value || !initialized.value || loadError.value || saving.value) return
+  const editingPath = route.fullPath
   saving.value = true
   try {
     if (hasDetails.value && !detailEditor.value) throw new Error(t('document.notReady'))
@@ -290,7 +294,7 @@ async function handleSubmit(formPayload: {
         $q.dialog({ title: t('rules.confirm'), message: warnings.join('；'), cancel: true })
           .onOk(() => resolve(true)).onDismiss(() => resolve(false))
       })
-      if (!confirmed) return
+      if (!confirmed || route.fullPath !== editingPath) return
     }
     const details = changes ? { details: changes, ...(warnings.length && { confirm_warnings: true }) } : {}
     const result =
@@ -322,7 +326,7 @@ async function handleSubmit(formPayload: {
             menu_id: resolvedMenuId.value,
           })
 
-    if (result.success) goBackToList()
+    if (result.success && route.fullPath === editingPath) goBackToList()
   } catch (error) {
     if (isRevisionConflict(error) && recordId.value) {
       const request = formRequest
@@ -347,6 +351,13 @@ async function handleSubmit(formPayload: {
 }
 
 function goBackToList() {
+  const visit = lineEdit?.value
+  if (visit && visit.form === route.fullPath) {
+    void router.replace(visit.detail).then((failure) => {
+      if (!failure) tagViewStore.forgetTagView(visit.form)
+    })
+    return
+  }
   const from =
     typeof window !== 'undefined' && typeof window.history.state?.recordFormFrom === 'string'
       ? window.history.state.recordFormFrom

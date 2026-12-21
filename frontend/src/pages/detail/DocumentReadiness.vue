@@ -33,6 +33,17 @@
       <span v-else-if="action.require_id" class="muted">
         {{ t(lines || failed ? 'flow.unverified' : 'flow.checking') }}
       </span>
+      <q-btn
+        v-if="line?.count === 0 && action.require_id && fillable?.has(action.require_id)"
+        outline
+        dense
+        no-caps
+        color="primary"
+        icon="edit_note"
+        class="q-px-sm"
+        :label="t('flow.fillLine', { tab: line.tab })"
+        @click="emit('fill', action.require_id)"
+      />
     </div>
     <q-btn
       v-if="unavailable"
@@ -57,11 +68,12 @@ import type { DetailLines } from './document-flow'
 const props = defineProps<{
   actions: DocumentAction[]
   lines?: DetailLines | undefined
+  fillable?: ReadonlySet<number> | undefined
   failed: boolean
   tableCode: string
   recordId: number
 }>()
-const emit = defineEmits<{ locate: [id: number] }>()
+const emit = defineEmits<{ locate: [id: number]; fill: [id: number] }>()
 const { t } = useI18n()
 const reminders = shallowRef<DocumentTask[]>([])
 const retry = ref(0)

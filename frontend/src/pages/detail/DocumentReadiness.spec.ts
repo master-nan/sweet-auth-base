@@ -38,6 +38,22 @@ function render() {
   })
 }
 describe('详情办理条件', () => {
+  it('只为当前动作可补录的空明细显示入口，不直接执行流转', async () => {
+    tasks.mockResolvedValueOnce(page(1, 'today'))
+    const wrapper = render()
+    const lines = (count: number) => new Map([[3, { tab: '收入明细', count }]])
+    await wrapper.setProps({ lines: lines(0), fillable: new Set([2]) })
+    expect(wrapper.text()).not.toContain('补录')
+    await wrapper.setProps({ fillable: new Set([3]) })
+    const fill = wrapper.findAll('button').find(b => b.text() === '补录收入明细')
+    await fill!.trigger('click')
+    expect(wrapper.emitted('fill')).toEqual([[3]])
+    await wrapper.setProps({ lines: lines(1) })
+    expect(wrapper.text()).not.toContain('补录')
+    await wrapper.setProps({ lines: undefined, failed: true })
+    expect(wrapper.text()).not.toContain('补录')
+    wrapper.unmount()
+  })
   it('切换运单后忽略旧响应，只定位已授权的明细', async () => {
     let finish!: (data: unknown) => void
     tasks

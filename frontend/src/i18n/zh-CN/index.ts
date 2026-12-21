@@ -273,6 +273,8 @@ export default {
   flow: {
     visibleLines: '{tab} · {count} 行',
     openTab: '定位到{tab}',
+    fillLine: '补录{tab}',
+    backDetail: '返回详情',
     unverified: '明细未核实',
     checking: '正在核对明细',
     reloadReminders: '重新加载提醒',

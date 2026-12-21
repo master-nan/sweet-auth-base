@@ -167,6 +167,7 @@ const props = defineProps<{
   masterId: number
   menuId: number
   readonly?: boolean
+  initialRelation?: number | undefined
 }>()
 const { t } = useI18n()
 const user = useUserStore(),
@@ -196,7 +197,7 @@ const tabs = computed(() =>
   }),
 )
 type Group = (typeof tabs.value)[number] &
-  LineDraft & { fields: TableField[]; lookups: Record<string, LookupMap> }
+  LineDraft & { fields: TableField[]; lookups: Record<string, LookupMap>; hasInsertField: boolean }
 const groups = ref<Group[]>([]),
   active = ref(0),
   ready = ref(false),
@@ -249,17 +250,21 @@ watch(
           if (!props.readonly && item.create) scenes.push('insert')
           if (id || props.readonly) scenes.push(persistedScene(item))
           const fields = documentFields(schema.data.table_fields, item.relation, scenes, props.layout)
+          const hasInsertField = !!props.readonly && item.create &&
+            documentFields(schema.data.table_fields, item.relation, ['insert'], props.layout)
+              .some(f => fieldAccess(f, 'insert') === 'editable')
           const rows = records?.data || []
           const dicts = [...new Set(fields.map((f) => f.dict_code).filter(Boolean))]
           if (dicts.length) await dict.loadDicts(dicts)
           const lookups = await hydrateRelationLookups(fields.filter(f => fieldAccess(f, persistedScene(item)) !== 'hidden'), rows, {}, item.menuId)
-          return { ...item, fields, lookups, ...draftLines(rows) }
+          return { ...item, fields, lookups, hasInsertField, ...draftLines(rows) }
         }),
       )
       if (stale) return
       groups.value = result
       active.value = result[0]?.relation.id || 0
       ready.value = true
+      if (props.initialRelation) locate(props.initialRelation)
     } catch (err) {
       if (!stale) failure.value = err instanceof Error ? err.message : t('document.failed')
     }
@@ -334,7 +339,18 @@ function locate(id: number) {
     host.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   })
 }
-defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, visibleLines, locate, failure })
+const fillable = computed(() => {
+  const ids = new Set<number>()
+  if (!ready.value || !props.readonly || !props.masterData || !props.masterFields) return ids
+  for (const group of groups.value) {
+    if (group.lines.length || !group.hasInsertField) continue
+    const id = group.relation.id
+    if (!activeLocks(rules.value, id, props.masterFields, props.masterData, props.masterData, 'update').length)
+      ids.add(id)
+  }
+  return ids
+})
+defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, visibleLines, locate, failure, fillable })
 </script>
 
 <style scoped lang="scss">

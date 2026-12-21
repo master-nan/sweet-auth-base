@@ -103,6 +103,28 @@ beforeEach(() => {
   )
 })
 describe('通用单据明细', () => {
+  it('按关联定位但不自动填入空行，仅开放允许新增且未锁定的明细', async () => {
+    mocks.rows.mockResolvedValue({ success: true, data: [] })
+    const wrapper = render(true)
+    await wrapper.setProps({
+      initialRelation: 2,
+      masterData: { status: '已结算' },
+      masterFields: [{ ...field, id: 42, field_code: 'status' } as TableField],
+      layout: {
+        columns: 2, tabs: [], sections: [],
+        rules: [{ name: '锁定', enabled: true, kind: 'lock', source_id: 42, relation_id: 1, match: '已结算' }],
+      },
+    })
+    await flushPromises()
+    expect(wrapper.vm.fillable).toEqual(new Set([2]))
+    expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(2)
+    expect(wrapper.vm.visibleLines?.get(2)?.count).toBe(0)
+    mocks.schema.mockResolvedValue({ success: true, data: { table_fields: [{ ...field, is_insert_show: false }] } })
+    await wrapper.setProps({ masterId: 8 })
+    await flushPromises()
+    expect(wrapper.vm.fillable.size).toBe(0)
+    wrapper.unmount()
+  })
   it('仅定位已加载的明细，区分空明细、未知页签和读取失败', async () => {
     mocks.rows.mockResolvedValueOnce({ success: true, data: [{ id: 9, amount: '1.20' }] })
       .mockResolvedValueOnce({ success: true, data: [] })

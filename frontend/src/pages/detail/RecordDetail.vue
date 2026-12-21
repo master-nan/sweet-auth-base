@@ -90,6 +90,8 @@
         v-if="workActions?.choices.length && !loadError && table?.table_code === tableCode"
         :actions="workActions.choices"
         :lines="details?.visibleLines"
+        :fillable="fillable"
+        @fill="editLines"
         :failed="!!details?.failure"
         :table-code="tableCode"
         :record-id="recordId"
@@ -170,6 +172,7 @@
       </section>
 
       <document-details v-if="documentTabs.length" ref="details" :key="revision"
+        :master-fields="tableFields" :master-data="record" :initial-relation="initialRelation"
         :layout="table?.form_layout" :relations="documentTabs" :table-code="tableCode"
         :master-id="recordId" :menu-id="resolveDetailMenuId()" readonly />
       <section
@@ -211,6 +214,7 @@ import { actionBlocked } from './document-flow'
 import DocumentActions from './DocumentActions.vue'
 import DocumentReadiness from './DocumentReadiness.vue'
 import TaskReturnButton from './TaskReturnButton.vue'
+import { useLineEdit } from '@/components/Toolbar/task-return'
 import { documentRelations } from './document-lines'
 import { formSections } from '@/utils/form-layout'
 import { useRoute, useRouter } from 'vue-router'
@@ -361,6 +365,31 @@ const detailMenuButtons = computed(() =>
 const canLoadRecordDetail = computed(() =>
   hasButtonActionCapability(detailMenuButtons.value, 'detail'),
 )
+
+const lineEdit = useLineEdit()
+const initialRelation = ref(lineEdit?.value?.detail === route.fullPath ? lineEdit.value.relationId : undefined)
+if (lineEdit) lineEdit.value = undefined
+const fillable = computed(() => {
+  if (!lineEdit || !record.value || Number(record.value.id) !== recordId.value ||
+    !hasButtonActionCapability(detailMenuButtons.value, 'update') ||
+    actionBlocked(table.value, record.value, 'update')) return
+  return details.value?.fillable
+})
+async function editLines(relationId: number) {
+  if (!lineEdit || !fillable.value?.has(relationId) ||
+    !workActions.value?.choices.some(a => a.require_id === relationId)) return
+  const form = router.resolve({
+    name: 'record_form',
+    params: { mode: 'edit', table_code: tableCode.value, id: recordId.value },
+  }).fullPath
+  const detail = route.fullPath
+  lineEdit.value = { detail, form, relationId }
+  try {
+    await router.replace(form)
+  } finally {
+    if (router.currentRoute.value.fullPath === detail) lineEdit.value = undefined
+  }
+}
 
 const detailTopButtons = computed(() =>
   detailMenuButtons.value.filter((button) => button.position === SysMenuButtonPosition.DETAIL_TOP),
@@ -1013,6 +1042,7 @@ onMounted(loadDetail)
 watch(
   () => route.fullPath,
   () => {
+    initialRelation.value = undefined
     void loadDetail()
   },
 )

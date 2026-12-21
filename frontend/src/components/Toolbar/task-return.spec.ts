@@ -2,7 +2,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
-import { provideTaskReturn } from './task-return'
+import { provideTaskReturn, useLineEdit } from './task-return'
 import TaskReturnButton from '@/pages/detail/TaskReturnButton.vue'
 import Center from './DocumentTaskCenter.vue'
 
@@ -43,10 +43,16 @@ describe('待办返回', () => {
       routes: [
         { name: 'list', path: '/', component: slot },
         { name: 'record_detail', path: '/detail/:source/:table_code/:id', component: slot },
+        { name: 'record_form', path: '/form/:mode/:table_code/:id', component: slot },
       ],
     })
     await router.push('/')
     const generation = ref(0)
+    let edit: ReturnType<typeof useLineEdit>
+    const EditProbe = defineComponent(() => {
+      edit = useLineEdit()
+      return () => null
+    })
     let total = 41
     tasks.mockImplementation(({ page = 1 }) =>
       Promise.resolve({
@@ -74,6 +80,7 @@ describe('待办返回', () => {
           provideTaskReturn(() => generation.value)
           return () => [
             h(Center),
+            h(EditProbe),
             h(TaskReturnButton, { recordId: 3, tableCode: 'waybill', class: 'resume' }),
           ]
         },
@@ -93,6 +100,12 @@ describe('待办返回', () => {
       expect(router.currentRoute.value.fullPath).toBe('/detail/generalization/waybill/3')
     }
     await visit()
+    const detail = router.currentRoute.value.fullPath
+    const form = '/form/edit/waybill/3'
+    edit!.value = { detail, form, relationId: 1 }
+    await router.replace(form)
+    await router.replace(detail)
+    expect(wrapper.get('.resume').text()).toBe('返回待办')
     total = 40
     await wrapper.get('.resume').trigger('click')
     await flushPromises()
@@ -101,6 +114,11 @@ describe('待办返回', () => {
     await router.push('/')
     expect(wrapper.find('.resume').exists()).toBe(false)
     total = 41
+    await visit()
+    edit!.value = { detail, form, relationId: 1 }
+    await router.replace('/form/edit/waybill/4')
+    expect(edit!.value).toBeUndefined()
+    expect(wrapper.find('.resume').exists()).toBe(false)
     await visit()
     generation.value++
     await flushPromises()

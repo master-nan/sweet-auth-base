@@ -273,6 +273,8 @@ export default {
   flow: {
     visibleLines: '{tab} · {count} rows',
     openTab: 'Go to {tab}',
+    fillLine: 'Add to {tab}',
+    backDetail: 'Back to details',
     unverified: 'Lines not verified',
     checking: 'Checking lines',
     reloadReminders: 'Retry reminders',
