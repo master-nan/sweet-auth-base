@@ -138,7 +138,7 @@
           :aria-label="t('tasks.via')"
         />
       </div>
-      <div class="results">
+      <div ref="results" class="results">
         <q-linear-progress indeterminate v-if="loading" />
         <div v-else-if="error" class="empty" role="alert">
           <q-icon name="cloud_off" size="32px" />{{ t('tasks.failed') }}
@@ -244,7 +244,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useTaskReturn } from './task-return'
 import { useRouter } from 'vue-router'
 import { date, useQuasar } from 'quasar'
 import ReminderActions from './ReminderActions.vue'
@@ -261,6 +262,8 @@ import type { HandlerKind } from '@/api/services/sys-table'
 
 const { t } = useI18n()
 const router = useRouter()
+const taskReturn = useTaskReturn()
+const results = ref<HTMLElement>()
 const $q = useQuasar()
 const open = ref(false)
 const loading = ref(false)
@@ -299,7 +302,7 @@ const tableOptions = computed(() => [
   ...Object.entries(tables.value).map(([value, label]) => ({ value, label })),
 ])
 let request = 0
-async function load(next: number) {
+async function load(next: number, scrollTop = 0) {
   const token = ++request
   page.value = next
   loading.value = true
@@ -319,7 +322,13 @@ async function load(next: number) {
       tables.value = result.tables
       if (tab.value === 'tasks' && !search.value?.trim()) badge.value = result.total
     }
-    if (next > 1 && (next - 1) * result.page_size >= result.total) void load(1)
+    if (next > 1 && (next - 1) * result.page_size >= result.total) {
+      void load(Math.max(1, Math.ceil(result.total / result.page_size)))
+    } else {
+      void nextTick(() => {
+        if (token === request && results.value) results.value.scrollTop = scrollTop
+      })
+    }
   } catch {
     if (token === request) error.value = true
   } finally {
@@ -350,12 +359,57 @@ function openCenter() {
   open.value = true
   switchTab('tasks')
 }
-function visit(task: DocumentTask) {
+let disposed = false
+onBeforeUnmount(() => {
+  disposed = true
+  if (taskReturn) taskReturn.value = undefined
+})
+async function visit(task: DocumentTask) {
+  const filters = {
+    tab: tab.value,
+    page: page.value,
+    search: search.value,
+    table: table.value,
+    via: via.value,
+    filter: filter.value,
+    follow: follow.value,
+    missingFirst: missingFirst.value,
+    tables: tables.value,
+    scroll: results.value?.scrollTop ?? 0,
+  }
   open.value = false
-  void router.push({
+  await router.push({
     name: 'record_detail',
     params: { source: 'generalization', table_code: task.table_code, id: task.id },
   })
+  const route = router.currentRoute.value
+  if (
+    !taskReturn ||
+    disposed ||
+    route.name !== 'record_detail' ||
+    route.params.source !== 'generalization' ||
+    route.params.table_code !== task.table_code ||
+    Number(route.params.id) !== task.id
+  )
+    return
+  taskReturn.value = {
+    tableCode: task.table_code,
+    id: task.id,
+    tab: filters.tab,
+    resume() {
+      tab.value = filters.tab
+      search.value = filters.search
+      table.value = filters.table
+      via.value = filters.via
+      filter.value = filters.filter
+      follow.value = filters.follow
+      missingFirst.value = filters.missingFirst
+      tables.value = filters.tables
+      data.value = undefined
+      open.value = true
+      void load(filters.page, filters.scroll)
+    },
+  }
 }
 watch(
   taskRevision,

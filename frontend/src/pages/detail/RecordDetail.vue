@@ -56,6 +56,7 @@
         :disable="isDetailButtonDisabled(button)"
         @click="handleDetailButtonClick(button)"
       />
+      <task-return-button v-if="source === 'generalization'" :record-id="recordId" :table-code="tableCode" />
       <q-btn
         flat
         color="primary"
@@ -209,6 +210,7 @@ import DocumentHistory from './DocumentHistory.vue'
 import { actionBlocked } from './document-flow'
 import DocumentActions from './DocumentActions.vue'
 import DocumentReadiness from './DocumentReadiness.vue'
+import TaskReturnButton from './TaskReturnButton.vue'
 import { documentRelations } from './document-lines'
 import { formSections } from '@/utils/form-layout'
 import { useRoute, useRouter } from 'vue-router'

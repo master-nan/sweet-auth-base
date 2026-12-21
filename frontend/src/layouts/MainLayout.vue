@@ -61,6 +61,7 @@ import { storeToRefs } from 'pinia'
 import Drawer from '@/components/Drawer/Drawer.vue'
 import Breadcrumbs from '@/components/Breadcrumbs/Breadcrumbs.vue'
 import ToolbarItem from '@/components/Toolbar/ToolbarItem.vue'
+import { provideTaskReturn } from '@/components/Toolbar/task-return'
 import ThemeSetting from '@/components/Setting/ThemeSetting.vue'
 const drawerRef = ref<typeof Drawer | null>(null)
 const settingRef = ref<InstanceType<typeof ThemeSetting> | null>(null)
@@ -92,6 +93,7 @@ const { t } = useI18n({ useScope: 'global' })
 const { layoutMode } = storeToRefs(themeStore)
 themeStore.applyPreferences()
 const route = useRoute()
+provideTaskReturn(() => userStore.session_generation)
 const isFullscreenRoute = computed(() => route.meta.fullscreen === true)
 const layoutView = computed(() => (layoutMode.value === 'full' ? 'hHh LpR lFr' : 'lHr LpR lFr'))
 const drawerMenuIcon = computed(() => {

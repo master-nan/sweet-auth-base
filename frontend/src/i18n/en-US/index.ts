@@ -176,6 +176,8 @@ export default {
     retry: 'Submission unconfirmed. Refresh and verify the list before retrying.',
   },
   tasks: {
+    returnTasks: 'Back to tasks',
+    returnReminders: 'Back to reminders',
     search: 'Number, title or ID',
     missingFirst: 'Missing lines first',
     dueFirst: 'Earliest due first',

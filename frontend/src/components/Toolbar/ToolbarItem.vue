@@ -39,7 +39,7 @@
     >
       <q-tooltip>{{ t('layout.refresh') }}</q-tooltip>
     </q-btn>
-    <document-task-center ref="taskCenter" />
+    <document-task-center ref="taskCenter" :key="userStore.session_generation" />
     <notification-popover @reminders="taskCenter?.openReminders()" />
     <q-btn class="toolbar-actions__avatar-btn" round flat>
       <q-avatar class="toolbar-actions__avatar" color="primary" text-color="white">
