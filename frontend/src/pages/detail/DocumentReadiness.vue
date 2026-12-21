@@ -62,6 +62,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getDocumentTasks, type DocumentTask } from '@/api/services/generalization'
+import { reminderRevision } from '@/api/services/queue-refresh'
 import type { DocumentAction } from '@/api/services/sys-table'
 import type { DetailLines } from './document-flow'
 
@@ -97,7 +98,7 @@ const rows = computed(() =>
 )
 
 watch(
-  [() => props.actions, () => props.tableCode, () => props.recordId, retry],
+  [() => props.actions, () => props.tableCode, () => props.recordId, retry, reminderRevision],
   async ([actions, table_code, record_id], _, cleanup) => {
     let current = true
     cleanup(() => {

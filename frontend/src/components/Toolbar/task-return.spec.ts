@@ -3,11 +3,12 @@ import { defineComponent, h, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
 import { provideTaskReturn, useLineEdit } from './task-return'
+import { invalidateQueue } from '@/api/services/queue-refresh'
 import TaskReturnButton from '@/pages/detail/TaskReturnButton.vue'
 import Center from './DocumentTaskCenter.vue'
 
 const tasks = vi.hoisted(() => vi.fn())
-vi.mock('@/api/services/generalization', () => ({ getDocumentTasks: tasks, taskRevision: ref(0) }))
+vi.mock('@/api/services/generalization', () => ({ getDocumentTasks: tasks }))
 vi.mock('quasar', () => ({ useQuasar: () => ({ screen: { lt: { sm: false } } }) }))
 vi.mock('./ReminderActions.vue', () => ({ default: { template: '<i/>' } }))
 
@@ -111,6 +112,14 @@ describe('待办返回', () => {
     await flushPromises()
     expect(tasks).toHaveBeenLastCalledWith({ page: 2, search: 'YD' })
     expect(wrapper.get('.task').text()).toContain('YD2')
+    tasks.mockClear()
+    invalidateQueue('receipt')
+    await flushPromises()
+    expect(tasks).not.toHaveBeenCalled()
+    invalidateQueue('document')
+    await flushPromises()
+    expect(tasks).toHaveBeenCalledWith({ page: 2, search: 'YD' })
+    expect(tasks).toHaveBeenCalledWith({ count_only: true })
     await router.push('/')
     expect(wrapper.find('.resume').exists()).toBe(false)
     total = 41

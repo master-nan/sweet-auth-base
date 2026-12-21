@@ -4,7 +4,7 @@ import { instance } from '@/boot/axios'
 import { localLoadingRequestConfig } from '@/api/request-config'
 import type { AxiosRequestConfig, AxiosResponse, Method } from 'axios'
 import type { HandlerKind } from './sys-table'
-import { ref } from 'vue'
+import { invalidateQueue } from './queue-refresh'
 import { uid } from 'quasar'
 import { isAxiosError } from 'axios'
 
@@ -12,7 +12,6 @@ export function isRevisionConflict(error: unknown) {
   return isAxiosError(error) && error.response?.data?.error_code === 170101
 }
 
-export const taskRevision = ref(0)
 export type ReminderFilter = 'all' | 'upcoming' | 'today' | 'overdue' | 'missing'
 export type ReminderState = 'active' | 'confirmed' | 'later'
 export interface ReminderEvent {
@@ -77,6 +76,7 @@ export async function followReminder(task: DocumentTask, decision: ReminderState
     decision,
   }, localLoadingRequestConfig)
   if (!data.success) throw new Error(data.message || t('tasks.failed'))
+  invalidateQueue('receipt')
 }
 
 export interface GeneralizationListResult {
@@ -258,7 +258,7 @@ export const useGeneralizationApi = () => {
     })
     if (data.success && current === attempt) {
       resetAttempt()
-      taskRevision.value++
+      invalidateQueue('document')
     }
     return data
   }
@@ -266,7 +266,7 @@ export const useGeneralizationApi = () => {
   const updateGeneralization = (req: GeneralizationUpdateReq) => save('put', req)
   const batchDeleteGeneralization = async (req: Omit<GeneralizationDeleteReq, 'id'> & { ids: number[] }) => {
     const { data } = await instance.delete<ResponseData<boolean>>('/admin/generalization/batch-delete', { data: req })
-    if (data.success) taskRevision.value++
+    if (data.success) invalidateQueue('document')
     return data
   }
 
@@ -274,7 +274,7 @@ export const useGeneralizationApi = () => {
     return instance
       .delete<ResponseData<boolean>>('/admin/generalization/delete', { data: req })
       .then((res) => {
-        if (res.data.success) taskRevision.value++
+        if (res.data.success) invalidateQueue('document')
         return res.data
       })
   }

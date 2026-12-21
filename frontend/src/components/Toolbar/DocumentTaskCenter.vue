@@ -246,13 +246,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useTaskReturn } from './task-return'
+import { connectQueue, taskRevision, reminderRevision } from '@/api/services/queue-refresh'
 import { useRouter } from 'vue-router'
 import { date, useQuasar } from 'quasar'
 import ReminderActions from './ReminderActions.vue'
 import { useI18n } from 'vue-i18n'
 import {
   getDocumentTasks,
-  taskRevision,
   type DocumentTask,
   type ReminderFilter,
   type ReminderState,
@@ -302,10 +302,11 @@ const tableOptions = computed(() => [
   ...Object.entries(tables.value).map(([value, label]) => ({ value, label })),
 ])
 let request = 0
-async function load(next: number, scrollTop = 0) {
+let countRequest = 0
+async function load(next: number, scrollTop = 0, background = false) {
   const token = ++request
   page.value = next
-  loading.value = true
+  if (!background) loading.value = true
   error.value = false
   try {
     const result = await getDocumentTasks({
@@ -320,7 +321,10 @@ async function load(next: number, scrollTop = 0) {
     data.value = result
     if (!via.value && !table.value) {
       tables.value = result.tables
-      if (tab.value === 'tasks' && !search.value?.trim()) badge.value = result.total
+      if (tab.value === 'tasks' && !search.value?.trim()) {
+        countRequest++
+        badge.value = result.total
+      }
     }
     if (next > 1 && (next - 1) * result.page_size >= result.total) {
       void load(Math.max(1, Math.ceil(result.total / result.page_size)))
@@ -360,8 +364,12 @@ function openCenter() {
   switchTab('tasks')
 }
 let disposed = false
+const disconnect = connectQueue()
 onBeforeUnmount(() => {
   disposed = true
+  disconnect()
+  request++
+  countRequest++
   if (taskReturn) taskReturn.value = undefined
 })
 async function visit(task: DocumentTask) {
@@ -411,27 +419,22 @@ async function visit(task: DocumentTask) {
     },
   }
 }
-watch(
-  taskRevision,
-  async (_, __, cleanup) => {
-    let current = true
-    cleanup(() => {
-      current = false
-    })
-    if (open.value) {
-      void load(page.value)
-      return
-    }
-    const token = request
-    try {
-      const result = await getDocumentTasks({ count_only: true })
-      if (current && token === request) badge.value = result.total
-    } catch {
-      if (current && token === request) badge.value = 0
-    }
-  },
-  { immediate: true },
-)
+watch(reminderRevision, () => {
+  if (open.value && tab.value === 'reminders') void load(page.value, results.value?.scrollTop, true)
+})
+watch(taskRevision, async () => {
+  if (open.value && tab.value === 'tasks') {
+    void load(page.value, results.value?.scrollTop, true)
+    if (!via.value && !table.value && !search.value?.trim()) return
+  }
+  const token = ++countRequest
+  try {
+    const result = await getDocumentTasks({ count_only: true })
+    if (token === countRequest) badge.value = result.total
+  } catch {
+    // Preserve the last known count during a transient background failure.
+  }
+}, { immediate: true })
 </script>
 
 <style scoped lang="scss">

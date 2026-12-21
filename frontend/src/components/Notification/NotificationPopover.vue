@@ -17,6 +17,7 @@
         self="top right"
         :offset="[0, 8]"
         @before-show="openPopover"
+        @before-hide="showing = false"
       >
         <div class="notification-popover__header row items-center no-wrap">
           <div>
@@ -156,7 +157,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { reminderRevision } from '@/api/services/queue-refresh'
 import { useQuasar, date } from 'quasar'
 import { useRouter } from 'vue-router'
 import {
@@ -196,8 +198,9 @@ const formatTime = (value: string) => date.formatDate(value, 'YYYY-MM-DD HH:mm')
 
 const emit = defineEmits<{ reminders: [] }>()
 const pending = ref<number>()
+const showing = ref(false)
 let reminderRequest = 0
-const openPopover = () => {
+function refreshReminders() {
   const token = ++reminderRequest
   pending.value = undefined
   void getDocumentTasks({ reminder: 'all', follow: 'active', count_only: true })
@@ -207,6 +210,13 @@ const openPopover = () => {
     .catch(() => {
       /* The reminder link remains available for retry. */
     })
+}
+watch(reminderRevision, () => {
+  if (showing.value) refreshReminders()
+})
+const openPopover = () => {
+  showing.value = true
+  refreshReminders()
   void Promise.all([store.refreshUnreadCount(), store.loadRecent()])
 }
 const retry = () => {

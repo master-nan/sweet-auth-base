@@ -1,5 +1,6 @@
 import { defineComponent, h, reactive } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
+import { invalidateQueue } from '@/api/services/queue-refresh'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const notify = vi.hoisted(() => vi.fn())
@@ -57,7 +58,7 @@ const SlotStub = (name: string, tag = 'div') =>
 
 const QMenuStub = defineComponent({
   name: 'QMenu',
-  emits: ['before-show'],
+  emits: ['before-show', 'before-hide'],
   setup(_, { slots }) {
     return () => h('div', { 'data-menu': true }, slots.default?.())
   },
@@ -147,6 +148,7 @@ describe('NotificationPopover', () => {
     expect(store.refreshUnreadCount).toHaveBeenCalledOnce()
     expect(store.loadRecent).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain('暂无通知')
+    wrapper.unmount()
   })
 
   it('opens pending reminders separately from unread notifications', async () => {
@@ -162,6 +164,16 @@ describe('NotificationPopover', () => {
     expect(store.markAllRead).not.toHaveBeenCalled()
     expect(store.markRead).not.toHaveBeenCalled()
     expect(wrapper.find('[data-badge]').exists()).toBe(false)
+    tasks.mockResolvedValue({ total: 2 })
+    invalidateQueue('receipt')
+    await flushPromises()
+    expect(button.text()).toContain('待处理 2 项')
+    expect(store.refreshUnreadCount).toHaveBeenCalledOnce()
+    wrapper.findComponent(QMenuStub).vm.$emit('before-hide')
+    invalidateQueue('document')
+    await flushPromises()
+    expect(tasks).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('renders real unread values and caps counts above 99', async () => {

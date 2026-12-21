@@ -2,7 +2,7 @@ import { instance } from '@/boot/axios'
 import { localLoadingRequestConfig } from '@/api/request-config'
 import { translate as t } from '@/boot/i18n'
 import type { ResponseData, Query } from '@/types/global'
-import { taskRevision } from './generalization'
+import { invalidateQueue } from './queue-refresh'
 
 export interface ExcelSource {
   name: string
@@ -68,7 +68,7 @@ export async function submitExcel(
     sheets: sheets.filter((m) => m.sheet),
     ignored,
   })
-  if (result.imported) taskRevision.value++
+  if (result.imported) invalidateQueue('document')
   return result
 }
 

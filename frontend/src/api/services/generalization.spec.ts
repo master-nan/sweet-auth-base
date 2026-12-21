@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { assertControlledRuntimePath, followReminder, useGeneralizationApi } from './generalization'
+import { reminderRevision, taskRevision } from './queue-refresh'
 
 const post = vi.hoisted(() => vi.fn())
 vi.mock('@/boot/axios', () => ({ instance: { request: vi.fn(), post } }))
@@ -34,6 +35,8 @@ it('retries a lost response with the same token but separates edited or new draf
 })
 
 it('submits only the reminder identity, server stamp and personal decision', async () => {
+  const reminders = reminderRevision.value
+  const tasks = taskRevision.value
   post.mockReset().mockResolvedValueOnce({ data: { success: true } })
   await followReminder(
     {
@@ -54,6 +57,8 @@ it('submits only the reminder identity, server stamp and personal decision', asy
     'later',
   )
   expect(post.mock.calls[0]?.[0]).toBe('/admin/runtime/document-tasks')
+  expect(reminderRevision.value).toBe(reminders + 1)
+  expect(taskRevision.value).toBe(tasks)
   expect(post.mock.calls[0]?.[1]).toEqual({
     table_code: 'waybill',
     record_id: 17,

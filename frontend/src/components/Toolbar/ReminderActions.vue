@@ -90,9 +90,9 @@ async function decide(value: ReminderState) {
     $q.notify({ type: 'positive', message: t('reminder.' + value + 'Done') })
   } catch {
     $q.notify({ type: 'warning', message: t('reminder.changed') })
+    emit('reload')
   } finally {
     busy.value = false
-    emit('reload')
   }
 }
 async function history() {
