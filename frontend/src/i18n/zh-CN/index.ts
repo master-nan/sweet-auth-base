@@ -113,12 +113,16 @@ export default {
     },
   },
   readiness: {
-    title: '上线检查', account: '当前账号 · 菜单与按钮权限', table: '业务对象', menu: '菜单',
+    title: '上线检查', account: '当前账号', table: '业务对象', menu: '菜单',
+    subject: '检查身份', role: '角色：{name}', roleError: '角色列表加载失败，请重新展开选择框。',
+    all: '全部权限', scene: '验收场景', addLines: '追加明细行', removeLines: '删除明细行',
+    updateLines: '编辑已有行', problems: '只看待核对', copy: '复制待核对清单',
+    copied: '已复制待核对清单', need: '所需操作：{actions}', checking: '正在核对权限',
     issues: '{n} 个入口待核对', passed: '{n} 个入口权限齐全', retry: '重新检查',
     master: '主表', detail: '明细', lookup: '关联', query: '查询', create: '新增', update: '编辑', delete: '删除',
     view: '查看', ok: '可用', viaUpdate: '可编辑查看', denied: '未授权', disabled: '已停用或隐藏',
     missing: '未发布', unconfigured: '未配置', unavailable: '表不可用', failed: '未能读取检查结果，请重试。',
-    scope: '仅检查配置和当前账号授权，不验证接口策略或具体数据范围。',
+    scope: '仅核对菜单与按钮授权，不验证接口策略、业务规则或数据范围。',
     buttons: '在菜单管理中核对按钮和接口，在角色管理中按业务需要授权。无需开放所有操作。',
     fix: {
       denied: '请在角色管理中核对该菜单与按钮授权。',

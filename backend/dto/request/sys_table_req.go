@@ -22,6 +22,13 @@ type TableCreateReq struct {
 	SQL              string                   `json:"sql"`
 }
 
+type ModuleReadinessQuery struct {
+	RoleID      *int   `form:"role_id" binding:"omitempty,gt=0"`
+	Scene       string `form:"scene" binding:"omitempty,oneof=detail create update delete"`
+	AddLines    bool   `form:"add_lines"`
+	RemoveLines bool   `form:"remove_lines"`
+}
+
 type FormWidthChange struct {
 	FieldID    int    `json:"field_id"`
 	FormSpan   *uint8 `json:"form_span,omitempty"`

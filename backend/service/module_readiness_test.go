@@ -4,11 +4,14 @@ import (
 	"backend/dto/request"
 	"backend/enum"
 	"backend/internal/database"
+	myerrors "backend/internal/errors"
 	"backend/internal/metadata"
 	"backend/internal/utils"
 	"backend/model"
 	"backend/repository/impl"
+	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -130,7 +133,7 @@ func TestModuleReadinessScopes(t *testing.T) {
 	must(db.Create(&model.SysMenuButton{Basic: basic(21), MenuId: 10, Code: "shipment_file_upload", EventAction: "create", Path: "/admin/file/upload", Method: "POST"}).Error)
 	must(db.Create(&model.SysMenuButton{Basic: basic(22), MenuId: 11, Code: "second_create", EventAction: "create", Path: "/admin/generalization/create", Method: "POST"}).Error)
 	must(db.Create(&model.SysMenuButton{Basic: basic(23), MenuId: 12, Code: "company_query", EventAction: "query", Path: "/admin/generalization/query/code/:code", Method: "POST"}).Error)
-	rows, e := d.checkModuleAccess(db, grants)
+	rows, e := d.checkModuleAccess(db, grants, request.ModuleReadinessQuery{})
 	must(e)
 	if len(rows) != 5 || rows[0].Actions["create"] != "unconfigured" || rows[1].Status != "denied" || rows[2].Status != "missing" || rows[3].Status != "unavailable" || len(rows[4].Actions) != 1 || rows[4].Actions["query"] != "ok" {
 		t.Fatalf("unexpected menu grants: %+v", rows)
@@ -140,12 +143,137 @@ func TestModuleReadinessScopes(t *testing.T) {
 		{Basic: basic(24), MenuId: 10, EventAction: "delete", Path: "/admin/generalization/delete", Method: "DELETE", IsButton: true, IsDisabled: true},
 		{Basic: basic(25), MenuId: 10, EventAction: "create", Path: "/admin/generalization/create", Method: "POST", IsButton: true},
 	}}
-	r := grants.check(ModuleAccess{Kind: "detail"}, child, false)
+	r := grants.check(ModuleAccess{Kind: "detail"}, child, false, request.ModuleReadinessQuery{})
 	if len(r.Actions) != 4 || r.Actions["detail"] != "viaUpdate" || r.Actions["delete"] != "disabled" || r.Actions["create"] != "denied" {
 		t.Fatalf("incorrect detail access: %+v", r)
 	}
 	child.IsHidden = true
-	if grants.check(ModuleAccess{}, child, false).Status != "disabled" {
+	if grants.check(ModuleAccess{}, child, false, request.ModuleReadinessQuery{}).Status != "disabled" {
 		t.Fatal("hidden page reported available")
+	}
+}
+
+func TestModuleReadinessScenes(t *testing.T) {
+	db := sysTableCacheTestDB(t)
+	if err := db.AutoMigrate(&model.SysMenu{}, &model.SysMenuButton{}); err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(code string) *metadata.RelationDisplayMetadata {
+		return &metadata.RelationDisplayMetadata{TargetTableCode: code}
+	}
+	d := designContext{master: metadata.TableMetadata{Code: "shipment"}, children: map[int]metadata.TableMetadata{
+		2: {Code: "cost", Fields: []metadata.FieldMetadata{
+			{Code: "parent_id", DetailVisible: true, Relation: lookup("hidden_parent")},
+			{Code: "fee_id", InsertVisible: true, Relation: lookup("fees")},
+			{Code: "payer_id", UpdateVisible: true, Relation: lookup("payers")},
+		}},
+	}}
+	d.packageData.Relations = []designRelation{{Table: "cost", Foreign: "parent_id"}}
+	menu := model.SysMenu{Basic: model.Basic{Id: 10, State: true}, Name: "cost_entry", TableCode: "cost", PageType: enum.MenuPageTypeLowCode}
+	button := model.SysMenuButton{Basic: model.Basic{Id: 11, State: true}, MenuId: 10, Code: "cost_update", EventAction: "update", Path: "/admin/generalization/update", Method: "PUT", IsButton: true}
+	if err := db.Create(&menu).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&button).Error; err != nil {
+		t.Fatal(err)
+	}
+	g := moduleGrants{menus: map[int]bool{10: true}, buttons: map[[2]int]bool{{10, 11}: true}}
+	for _, tc := range []struct {
+		opts          request.ModuleReadinessQuery
+		tables, child []string
+	}{
+		{request.ModuleReadinessQuery{Scene: "detail"}, []string{"shipment", "cost"}, []string{"detail"}},
+		{request.ModuleReadinessQuery{Scene: "create"}, []string{"shipment", "cost", "fees"}, []string{"create"}},
+		{request.ModuleReadinessQuery{Scene: "update"}, []string{"shipment", "cost", "payers"}, []string{"update"}},
+		{request.ModuleReadinessQuery{Scene: "update", AddLines: true, RemoveLines: true}, []string{"shipment", "cost", "fees", "payers"}, []string{"update", "create", "delete"}},
+		{request.ModuleReadinessQuery{Scene: "delete"}, []string{"shipment"}, nil},
+	} {
+		rows, err := d.checkModuleAccess(db, g, tc.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tables []string
+		for _, r := range rows {
+			tables = append(tables, r.Table)
+			if r.Kind == "master" && !slices.Equal(r.Required, []string{"query", tc.opts.Scene}) {
+				t.Fatalf("wrong master: %+v", r)
+			}
+			if r.Kind == "detail" {
+				if !slices.Equal(r.Required, tc.child) || len(r.Actions) != len(tc.child) || r.MenuCode != "cost_entry" {
+					t.Fatalf("wrong detail: %+v", r)
+				}
+				if tc.opts.Scene == "detail" && r.Actions["detail"] != "viaUpdate" {
+					t.Fatal("missing update fallback")
+				}
+			}
+			if r.Kind == "lookup" && !slices.Equal(r.Required, []string{"query"}) {
+				t.Fatalf("wrong lookup: %+v", r)
+			}
+		}
+		if !slices.Equal(tables, tc.tables) {
+			t.Fatalf("%+v: got %v", tc.opts, tables)
+		}
+	}
+}
+
+func TestModuleReadinessRoleIsolation(t *testing.T) {
+	db := sysTableCacheTestDB(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(db.AutoMigrate(&model.SysRole{}, &model.SysUserRole{}, &model.SysMenu{}, &model.SysMenuButton{}, &model.SysRoleMenu{}, &model.SysRoleMenuButton{}))
+	p := &database.PrimaryDB{DB: db}
+	menus := NewSysMenuService(impl.NewSysMenuRepositoryImpl(p), impl.NewSysRoleMenuRepositoryImpl(p), impl.NewSysRoleRepositoryImpl(p), impl.NewSysRoleMenuButtonRepositoryImpl(p), impl.NewSysUserRoleRepositoryImpl(p), impl.NewSysMenuButtonRepositoryImpl(p), nil, nil, nil)
+	basic := func(id int) model.Basic { return model.Basic{Id: id, State: true} }
+	must(db.Create(&model.SysRole{Basic: basic(1), Name: "designer"}).Error)
+	must(db.Create(&model.SysRole{Basic: basic(2), Name: "viewer"}).Error)
+	must(db.Create(&model.SysUserRole{UserId: 7, RoleId: 1}).Error)
+	must(db.Create(&model.SysMenu{Basic: basic(10), Name: "system_role"}).Error)
+	must(db.Create(&model.SysRoleMenu{RoleId: 1, MenuId: 10}).Error)
+	for id, b := range map[int]model.SysMenuButton{
+		11: {Code: "system_role_query", EventAction: "query"},
+		12: {Code: "system_role_detail", EventAction: "detail"},
+		13: {Code: "system_role_permission_button_query", EventAction: "query_button"},
+	} {
+		b.Basic = basic(id)
+		b.MenuId = 10
+		must(db.Create(&b).Error)
+		if id != 13 {
+			must(db.Create(&model.SysRoleMenuButton{RoleId: 1, MenuId: 10, ButtonId: id}).Error)
+		}
+	}
+	role := 2
+	if _, err := menus.moduleGrants(7, &role); err != myerrors.ErrPermissionDenied {
+		t.Fatalf("simulated without role permission: %v", err)
+	}
+	must(db.Create(&model.SysRoleMenuButton{RoleId: 1, MenuId: 10, ButtonId: 13}).Error)
+	current, err := menus.moduleGrants(7, nil)
+	must(err)
+	empty, err := menus.moduleGrants(7, &role)
+	must(err)
+	if !current.menus[10] || len(empty.menus)+len(empty.buttons) != 0 {
+		t.Fatal("simulated grants inherited caller permissions")
+	}
+	must(db.Create(&model.SysRoleMenu{RoleId: 2, MenuId: 20}).Error)
+	must(db.Create(&model.SysRoleMenuButton{RoleId: 2, MenuId: 20, ButtonId: 21}).Error)
+	review, err := menus.moduleGrants(7, &role)
+	must(err)
+	if !review.menus[20] || !review.buttons[[2]int{20, 21}] || review.menus[10] || current.menus[20] {
+		t.Fatal("role grants mixed")
+	}
+	must(db.Model(&model.SysRole{}).Where("id = ?", role).Update("state", false).Error)
+	if _, err = menus.moduleGrants(7, &role); err == nil {
+		t.Fatal("disabled role accepted")
+	}
+	role = 3
+	if _, err = menus.moduleGrants(7, &role); err == nil {
+		t.Fatal("missing role accepted")
+	}
+	s, _, _ := newSysTableCacheTestService(db)
+	if _, err = s.ModuleReadiness(context.Background(), menus, 10, 7, request.ModuleReadinessQuery{Scene: "detail", AddLines: true}); err != myerrors.ErrParamInvalid {
+		t.Fatal("line edits in read-only scene")
 	}
 }

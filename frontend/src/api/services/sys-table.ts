@@ -246,6 +246,12 @@ export interface ModuleManifest {
 
 export type ModuleAccessStatus = 'ok' | 'denied' | 'disabled' | 'missing' | 'unconfigured' | 'unavailable' | 'viaUpdate'
 export type ModuleAction = 'query' | 'detail' | 'create' | 'update' | 'delete'
+export interface ModuleReadinessQuery {
+  role_id?: number
+  scene?: Exclude<ModuleAction, 'query'>
+  add_lines?: boolean
+  remove_lines?: boolean
+}
 export interface DesignVersion {
   number: number
   reason: string
@@ -270,6 +276,8 @@ export interface ModuleAccess {
   table_name: string
   kind: 'master' | 'detail' | 'lookup'
   menu: string
+  menu_code: string
+  required: ModuleAction[]
   status: ModuleAccessStatus
   actions: Partial<Record<ModuleAction, ModuleAccessStatus>> | null
 }
@@ -491,9 +499,9 @@ export const useTableApi = () => {
     id: table.id, table_name: table.table_name, layout_edit: { version },
   }, localLoadingRequestConfig)).data.data
 
-  const moduleReadiness = async (id: number) =>
+  const moduleReadiness = async (id: number, params: ModuleReadinessQuery) =>
     (await instance.get<ResponseData<ModuleAccess[]>>(
-      `/admin/table/id/${id}?view=module-readiness`, localLoadingRequestConfig,
+      `/admin/table/id/${id}?view=module-readiness`, { ...localLoadingRequestConfig, params },
     )).data.data
 
   const installModule = async (data: ModuleManifest, parent: string, dependencies: boolean, revision?: string) =>

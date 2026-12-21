@@ -10,7 +10,7 @@
 - [业务应用设计图解](user-guide/LowCodeManual.md#24-业务应用设计图解)：以 TMS 运单演示列表、表单、详情、主子表和业务规则如何配合。
 - [设计配置包迁移](user-guide/LowCodeManual.md#25-设计配置包迁移)：选择「仅设计」或「业务模块」，核对 TMS 运单的主子表、菜单和按钮差异，备份、应用与恢复。
 - [目标环境初始化](user-guide/LowCodeManual.md#26-目标环境初始化)：补齐业务表、列、明细关联和主菜单，可选创建明细与关联表菜单。
-- [上线检查](user-guide/LowCodeManual.md#27-上线检查)：用 TMS 运单核对主表、明细、关联查询的菜单和按钮授权。
+- [上线检查](user-guide/LowCodeManual.md#27-上线检查)：按账号或单个角色核对 TMS 运单的查看、新增、编辑、删除权限，复制待核对清单。
 - [配置版本与恢复](user-guide/LowCodeManual.md#28-配置版本与恢复)：自动留档、命名保存、历史对比与整单设计恢复，含 TMS 运单操作截图。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。

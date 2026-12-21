@@ -1,5 +1,6 @@
 import type { Basic, Query, ResponseData } from '@/types/global'
 import { instance } from '@/boot/axios'
+import { localLoadingRequestConfig } from '@/api/request-config'
 import type { MenuButton, Menu } from './sys-menu'
 import type { User } from './sys-user'
 
@@ -27,8 +28,8 @@ export interface RolePermissionReq {
 }
 
 export const useRoleApi = () => {
-  const queryRole = async (params: Query) => {
-    return instance.post<ResponseData<Array<Role>>>('/admin/role/query', params).then((res) => {
+  const queryRole = async (params: Query, localLoading = false) => {
+    return instance.post<ResponseData<Array<Role>>>('/admin/role/query', params, localLoading ? localLoadingRequestConfig : undefined).then((res) => {
       return res.data
     })
   }

@@ -113,12 +113,16 @@ export default {
     },
   },
   readiness: {
-    title: 'Launch check', account: 'Current account · menus and actions', table: 'Object', menu: 'Menu',
+    title: 'Launch check', account: 'Current account', table: 'Object', menu: 'Menu',
+    subject: 'Check as', role: 'Role: {name}', roleError: 'Unable to load roles. Reopen the selector to retry.',
+    all: 'All actions', scene: 'Scenario', addLines: 'Add lines', removeLines: 'Remove lines',
+    updateLines: 'Edit existing lines', problems: 'Issues only', copy: 'Copy issues',
+    copied: 'Issues copied', need: 'Required: {actions}', checking: 'Checking permissions',
     issues: '{n} entries to review', passed: 'All {n} entries have access', retry: 'Check again',
     master: 'Master', detail: 'Lines', lookup: 'Lookup', query: 'Search', create: 'Create', update: 'Edit', delete: 'Delete',
     view: 'View', ok: 'Allowed', viaUpdate: 'Via edit', denied: 'No access', disabled: 'Disabled or hidden',
     missing: 'Unpublished', unconfigured: 'Not set', unavailable: 'Unavailable', failed: 'Unable to load checks. Please retry.',
-    scope: 'Checks configuration and current grants only, not API policies or row access.',
+    scope: 'Menu and action grants only. API policies, business rules and row access are not checked.',
     buttons: 'Review actions and API bindings in Menus. Assign only required permissions in Roles.',
     fix: {
       denied: 'Review menu and action grants in Roles.',

@@ -84,7 +84,12 @@ func (t *TableController) GetTableByID(ctx *gin.Context) {
 		if !t.allowDesignTransfer(ctx, "module", false) {
 			return
 		}
-		rows, err := t.sysTableService.ModuleReadiness(ctx.Request.Context(), t.sysMenuService, id, ctx.MustGet("user").(model.SysUser).Id)
+		var options request.ModuleReadinessQuery
+		if err := ctx.ShouldBindQuery(&options); err != nil {
+			_ = ctx.Error(myerrors.ErrParamInvalid)
+			return
+		}
+		rows, err := t.sysTableService.ModuleReadiness(ctx.Request.Context(), t.sysMenuService, id, ctx.MustGet("user").(model.SysUser).Id, options)
 		if err != nil {
 			_ = ctx.Error(err)
 			return
