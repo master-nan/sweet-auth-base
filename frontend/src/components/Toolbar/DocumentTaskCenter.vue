@@ -15,8 +15,8 @@
     <q-card class="task-center">
       <header>
         <q-icon name="assignment_turned_in" color="primary" size="22px" />
-        <strong>{{ t('tasks.title') }}</strong>
-        <span v-if="data">{{ t('tasks.total', { count: data.total }) }}</span>
+        <strong>{{ t(tab === 'tasks' ? 'tasks.title' : 'reminder.title') }}</strong>
+        <span v-if="data && !error && !loading">{{ t('tasks.total', { count: data.total }) }}</span>
         <q-space />
         <q-btn
           flat
@@ -30,7 +30,30 @@
         >
         <q-btn flat dense round icon="close" v-close-popup :aria-label="t('ui.close')" />
       </header>
+      <q-tabs
+        :model-value="tab"
+        @update:model-value="switchTab"
+        align="left"
+        dense
+        no-caps
+        active-color="primary"
+      >
+        <q-tab name="tasks" :label="t('tasks.title')" />
+        <q-tab name="reminders" :label="t('reminder.title')" />
+      </q-tabs>
       <div class="filters">
+        <q-select
+          v-if="tab === 'reminders'"
+          dense
+          outlined
+          hide-bottom-space
+          emit-value
+          map-options
+          :options="reminderOptions"
+          v-model="filter"
+          @update:model-value="load(1)"
+          :aria-label="t('reminder.filter')"
+        />
         <q-select
           dense
           outlined
@@ -68,7 +91,9 @@
           />
         </div>
         <div v-else-if="!data?.items.length" class="empty">
-          <q-icon name="task_alt" size="38px" />{{ t(table || via ? 'tasks.none' : 'tasks.empty') }}
+          <q-icon name="task_alt" size="38px" />{{
+            t(tab === 'reminders' ? 'reminder.empty' : table || via ? 'tasks.none' : 'tasks.empty')
+          }}
         </div>
         <template v-else>
           <div class="grid labels">
@@ -76,7 +101,11 @@
               t('tasks.' + label)
             }}</span>
           </div>
-          <div v-for="task in data.items" :key="task.table_code + ':' + task.id" class="grid task">
+          <div
+            v-for="task in data.items"
+            :key="task.table_code + ':' + task.id + ':' + task.actions[0]?.name"
+            class="grid task"
+          >
             <div class="name">
               <strong>{{ task.title || t('tasks.defaultTitle', { id: task.id }) }}</strong>
               <small
@@ -86,6 +115,16 @@
             </div>
             <span class="status">{{ task.status }}</span>
             <div class="actions">
+              <div class="reminder" v-if="task.reminder">
+                <span v-if="task.reminder.kind" :class="task.reminder.kind">
+                  <q-icon name="schedule" /> {{ t('reminder.' + task.reminder.kind) }}
+                </span>
+                <time v-if="task.reminder.due_on">{{ task.reminder.due_on }}</time>
+                <span v-if="task.reminder.missing" class="missing">
+                  <q-icon name="error_outline" />
+                  {{ t('reminder.noLine', { tab: task.reminder.missing }) }}
+                </span>
+              </div>
               <div v-for="action in task.actions" :key="action.name">
                 {{ action.name }} <q-icon name="arrow_forward" size="14px" />
                 <span>{{ action.to }}</span>
@@ -131,6 +170,7 @@ import {
   getDocumentTasks,
   taskRevision,
   type DocumentTask,
+  type ReminderFilter,
   type TaskPage,
 } from '@/api/services/generalization'
 import type { HandlerKind } from '@/api/services/sys-table'
@@ -144,6 +184,14 @@ const error = ref(false)
 const badge = ref(0)
 const data = ref<TaskPage>()
 const page = ref(1)
+const tab = ref<'tasks' | 'reminders'>('tasks')
+const filter = ref<ReminderFilter>('all')
+const reminderOptions = computed(() =>
+  ['all', 'upcoming', 'today', 'overdue', 'missing'].map((value) => ({
+    value,
+    label: t('reminder.' + value),
+  })),
+)
 const via = ref<HandlerKind | ''>('')
 const table = ref('')
 const tables = ref<Record<string, string>>({})
@@ -165,6 +213,7 @@ async function load(next: number) {
   try {
     const result = await getDocumentTasks({
       page: next,
+      ...(tab.value === 'reminders' && { reminder: filter.value }),
       ...(via.value && { via: via.value }),
       ...(table.value && { table_code: table.value }),
     })
@@ -172,7 +221,7 @@ async function load(next: number) {
     data.value = result
     if (!via.value && !table.value) {
       tables.value = result.tables
-      badge.value = result.total
+      if (tab.value === 'tasks') badge.value = result.total
     }
     if (next > 1 && (next - 1) * result.page_size >= result.total) void load(1)
   } catch {
@@ -181,11 +230,17 @@ async function load(next: number) {
     if (token === request) loading.value = false
   }
 }
-function openCenter() {
+function switchTab(next: 'tasks' | 'reminders') {
+  tab.value = next
+  filter.value = 'all'
+  tables.value = {}
   table.value = ''
   via.value = ''
-  open.value = true
   void load(1)
+}
+function openCenter() {
+  open.value = true
+  switchTab('tasks')
 }
 function visit(task: DocumentTask) {
   open.value = false
@@ -288,6 +343,23 @@ small,
   font-size: 13px;
   border-radius: 4px;
 }
+.reminder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 13px;
+  align-items: center;
+  .today,
+  .upcoming {
+    color: var(--q-primary);
+  }
+  .overdue {
+    color: var(--q-negative);
+  }
+  .missing {
+    color: #ac5c0d;
+  }
+}
 .via {
   font-size: 13px;
 }
@@ -331,7 +403,10 @@ footer {
     gap: 8px;
   }
   .filters .q-field {
-    flex: 1;
+    flex: 1 1 132px;
+  }
+  .filters {
+    flex-wrap: wrap;
   }
 }
 </style>

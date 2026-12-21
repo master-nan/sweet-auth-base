@@ -13,8 +13,10 @@ export function isRevisionConflict(error: unknown) {
 }
 
 export const taskRevision = ref(0)
+export type ReminderFilter = 'all' | 'upcoming' | 'today' | 'overdue' | 'missing'
 
 export interface DocumentTask {
+  reminder?: { kind: 'upcoming' | 'today' | 'overdue' | ''; due_on: string; missing: string }
   id: number
   table_code: string
   table_name: string
@@ -31,6 +33,7 @@ export interface TaskPage {
 }
 
 export async function getDocumentTasks(params: {
+  reminder?: ReminderFilter
   page?: number
   table_code?: string
   record_id?: number

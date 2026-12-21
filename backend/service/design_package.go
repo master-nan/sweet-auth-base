@@ -293,6 +293,9 @@ func (d *designContext) translate(source *model.FormLayout, export bool) (*model
 			convert(&flow.FieldID, d.fieldIDs)
 		}
 		for i := range flow.Actions {
+			if r := flow.Actions[i].Reminder; r != nil && r.FieldID != 0 {
+				convert(&r.FieldID, d.fieldIDs)
+			}
 			if flow.Actions[i].RequireID != 0 {
 				convert(&flow.Actions[i].RequireID, d.relationIDs)
 			}

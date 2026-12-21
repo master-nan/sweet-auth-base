@@ -19,6 +19,7 @@
 - [单据冲突与数据保护](user-guide/LowCodeManual.md#33-单据冲突与数据保护)：用 TMS 运单看版本差异、保存重试、重复导入、关联删除及单字段和组合唯一。
 - [单据自动编号](user-guide/LowCodeManual.md#34-单据自动编号)：配置单号样式、流水重置、手填原号和 Excel 混合导入。
 - [单据状态保护](user-guide/LowCodeManual.md#35-单据状态保护)：用已结算运单演示整单只读、禁止删除、混合批删及授权退回的边界。
+- [业务提醒](user-guide/LowCodeManual.md#36-业务提醒)：在流转动作上设置日期与必需明细提醒，按办理权限筛选。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

@@ -116,6 +116,8 @@ export function flowProblem(flow: DocumentFlow): string {
   if (!flow.actions.length) return 'empty'
   const names = new Set<string>()
   for (const a of flow.actions) {
+    if (a.reminder && !a.handlers?.length) return 'missingHandlers'
+    if (a.reminder?.missing && !a.require_id) return 'missingRequirement'
     if (
       !a.name.trim() ||
       names.has(a.name.trim()) ||

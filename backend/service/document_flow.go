@@ -67,6 +67,11 @@ func validateDocumentFlow(flow *model.DocumentFlow, table metadata.TableMetadata
 		}
 		names[a.Name] = true
 		states[a.From], states[a.To] = true, true
+		if a.Reminder != nil {
+			if _, err := reminderField(a, table); err != nil {
+				return "", err
+			}
+		}
 		if len(a.Handlers) > 64 {
 			return "", myerrors.NewValidationError(a.Name + "：办理范围最多 64 项")
 		}

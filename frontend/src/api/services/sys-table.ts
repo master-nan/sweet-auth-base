@@ -179,7 +179,16 @@ export interface DocumentHandler {
   label: string
 }
 
+export interface DocumentReminder {
+  deadline: boolean
+  field_id: number
+  days: number
+  advance: number
+  missing: boolean
+}
+
 export interface DocumentAction {
+  reminder?: DocumentReminder | undefined
   handlers?: DocumentHandler[]
   name: string
   from: string

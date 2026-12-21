@@ -228,6 +228,11 @@ export function designDiff(review: DesignReview, incoming: DesignPackage, label:
           ...flow.actions.map((a) =>
             [
               a.name, a.from + ' → ' + a.to, a.require_id && name(a.require_id), a.button_code,
+              a.reminder?.deadline && label('deadline', {
+                date: a.reminder.field_id ? field(a.reminder.field_id) : label('created'),
+                days: a.reminder.days, advance: a.reminder.advance,
+              }),
+              a.reminder?.missing && label('missing'),
               ...((a.handlers ?? []).map(h => h.kind + ': ' + h.label + ' (#' + h.id + ')')),
             ].filter(Boolean).join(' · '),
           ),

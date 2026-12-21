@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"backend/dto/request"
 	"backend/enum"
@@ -24,7 +25,7 @@ func (r taskReader) GetTable(_ context.Context, code string) (metadata.TableMeta
 	return metadata.ProjectTable(r.master), nil
 }
 
-func TestDocumentTasks(t *testing.T) {
+func taskFixture(t *testing.T) (documentFixture, func(string, ...any)) {
 	f := ruleFixture(t)
 	f.ctx = audit.WithAuditSubject(f.ctx, audit.NewAuditSubject(7, "tester"))
 	exec := func(statement string, args ...any) {
@@ -58,9 +59,16 @@ func TestDocumentTasks(t *testing.T) {
 	flow.Actions = append(flow.Actions, model.DocumentAction{Name: "reject", From: "open", To: "rejected", Handlers: []model.DocumentHandler{dept}})
 	f.master.FormLayout.Flow = flow
 	f.svc.metadataRuntime = taskReader{f.svc.metadataRuntime.(ruleReader), f.master}
+	return f, exec
+}
+
+func TestDocumentTasks(t *testing.T) {
+	f, exec := taskFixture(t)
+	flow := f.master.FormLayout.Flow
 	if err := validateHandlerReferences(f.db, f.master.FormLayout); err != nil {
 		t.Fatal(err)
 	}
+	role := flow.Actions[0].Handlers[0]
 	flow.Actions[0].Handlers[0].Label = "unrelated"
 	if validateHandlerReferences(f.db, f.master.FormLayout) == nil {
 		t.Fatal("accepted unrelated target on import")
@@ -118,4 +126,66 @@ func TestDocumentTasks(t *testing.T) {
 	}
 	exec("UPDATE sys_user SET state=false")
 	query("", 0)
+}
+
+func TestDocumentReminders(t *testing.T) {
+	f, exec := taskFixture(t)
+	exec("ALTER TABLE doc_masters ADD COLUMN target DATE")
+	show := true
+	f.master.TableFields = append(f.master.TableFields, model.SysTableField{Basic: model.Basic{Id: 19, State: true}, TableId: 1, FieldCode: "target", FieldType: enum.DateFieldType, IsListShow: true, DetailVisible: &show})
+	flow := f.master.FormLayout.Flow
+	action := &flow.Actions[0]
+	action.RequireID = 2
+	action.Reminder = &model.DocumentReminder{Deadline: true, FieldID: 19, Days: 2, Advance: 1, Missing: true}
+	noHandler := *action
+	noHandler.Handlers = nil
+	if _, err := reminderField(noHandler, metadata.ProjectTable(f.master)); err == nil {
+		t.Fatal("missing handler")
+	}
+	show = false
+	if _, err := reminderField(*action, metadata.ProjectTable(f.master)); err == nil {
+		t.Fatal("hidden date exposed")
+	}
+	show = true
+	f.svc.metadataRuntime = taskReader{f.svc.metadataRuntime.(taskReader).ruleReader, f.master}
+	now := model.Now().In(model.AppLocation())
+	for i := 1; i <= 4; i++ {
+		exec("INSERT INTO doc_masters VALUES(?, 'open', ?)", i, now.AddDate(0, 0, i-4).Format(time.DateOnly))
+	}
+	exec("INSERT INTO doc_lines(id,master_id,label) VALUES(1,2,'row'),(2,3,'row'),(3,4,'row')")
+	allowed := true
+	check := func(filter string, want int) TaskPage {
+		t.Helper()
+		res, e := f.svc.DocumentTasks(f.ctx, TaskQuery{Page: 1, Reminder: filter, Via: "role"}, func(_, _, child string) (bool, error) { return child == "" || allowed, nil })
+		if e != nil || res.Total != want || len(res.Items) != want {
+			t.Fatalf("%s %+v %v", filter, res, e)
+		}
+		return res
+	}
+	check("", 4)
+	all := check("all", 3)
+	if r := all.Items[0].Reminder; r.Kind != "overdue" || r.Missing != "doc_lines" {
+		t.Fatalf("expected one reminder with two causes: %+v", r)
+	}
+	for _, filter := range []string{"today", "overdue", "upcoming", "missing"} {
+		check(filter, 1)
+	}
+	allowed = false
+	check("all", 0)
+	allowed = true
+	exec("INSERT INTO doc_lines(id,master_id,label) VALUES(4,1,'added')")
+	check("missing", 0)
+	check("all", 3)
+	exec("UPDATE doc_masters SET label='closed' WHERE id=1")
+	check("all", 2)
+	exec("UPDATE sys_role SET state=false")
+	check("all", 0)
+	for _, r := range []model.DocumentReminder{{Deadline: true, FieldID: 11}, {Deadline: true, FieldID: 19, Advance: -1}, {Deadline: true, FieldID: 19, Days: 3651}, {Missing: true}, {}} {
+		bad := *action
+		bad.RequireID = 0
+		bad.Reminder = &r
+		if _, err := reminderField(bad, metadata.ProjectTable(f.master)); err == nil {
+			t.Fatal("invalid reminder", r)
+		}
+	}
 }

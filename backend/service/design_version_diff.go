@@ -124,6 +124,19 @@ func (a designSnapshot) values() (map[versionKey]string, map[string]string) {
 			put("flow", key, "from", action.From)
 			put("flow", key, "to", action.To)
 			put("flow", key, "tab", ref(action.RequireID))
+			if r := action.Reminder; r != nil {
+				put("flow", key, "deadline", r.Deadline)
+				if r.Deadline {
+					base := ref(r.FieldID)
+					if r.FieldID == 0 {
+						base = "gmt_create"
+					}
+					put("flow", key, "base_date", base)
+					put("flow", key, "days", r.Days)
+					put("flow", key, "advance", r.Advance)
+				}
+				put("flow", key, "missing", r.Missing)
+			}
 			put("flow", key, "button_code", action.ButtonCode)
 			if len(action.Handlers) > 0 {
 				var handlers []string

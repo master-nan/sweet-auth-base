@@ -22,6 +22,7 @@ type TaskQuery struct {
 	Page      int    `form:"page,default=1" binding:"min=1,max=1000000"`
 	Via       string `form:"via" binding:"omitempty,oneof=user role department"`
 	CountOnly bool   `form:"count_only"`
+	Reminder  string `form:"reminder" binding:"omitempty,oneof=all upcoming today overdue missing"`
 }
 
 type TaskAction struct {
@@ -30,12 +31,13 @@ type TaskAction struct {
 	Via  string `json:"via"`
 }
 type DocumentTask struct {
-	ID        int          `json:"id"`
-	TableCode string       `json:"table_code"`
-	TableName string       `json:"table_name"`
-	Title     string       `json:"title"`
-	Status    string       `json:"status"`
-	Actions   []TaskAction `json:"actions"`
+	Reminder  *TaskReminder `json:"reminder,omitempty"`
+	ID        int           `json:"id"`
+	TableCode string        `json:"table_code"`
+	TableName string        `json:"table_name"`
+	Title     string        `json:"title"`
+	Status    string        `json:"status"`
+	Actions   []TaskAction  `json:"actions"`
 }
 type TaskPage struct {
 	Items    []DocumentTask    `json:"items"`
@@ -99,18 +101,23 @@ func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.
 		return err
 	}
 	byState := map[string][]TaskAction{}
+	var reminders []reminderAction
 	states := []string{}
 	if req.Via != "" {
 		members = repository.DocumentMemberships{req.Via: members[req.Via]}
 	}
 	for _, action := range flow.Actions {
+		if req.Reminder != "" && action.Reminder == nil {
+			continue
+		}
 		via := handlerMatch(action, members)
 		if via == "" {
 			continue
 		}
 		child := ""
+		var section DocumentSection
 		if action.RequireID != 0 {
-			section, err := gs.ResolveDocumentSection(ctx, table, action.RequireID)
+			section, err = gs.ResolveDocumentSection(ctx, table, action.RequireID)
 			if err != nil {
 				return err
 			}
@@ -127,6 +134,9 @@ func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.
 		}
 		if len(byState[action.From]) == 0 {
 			states = append(states, action.From)
+		}
+		if req.Reminder != "" {
+			reminders = append(reminders, reminderAction{action, via, section})
 		}
 		byState[action.From] = append(byState[action.From], TaskAction{Name: action.Name, To: action.To, Via: via})
 	}
@@ -159,6 +169,9 @@ func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.
 		if err != nil {
 			return err
 		}
+	}
+	if req.Reminder != "" {
+		return gs.addReminders(ctx, table, query, code, title, reminders, req, page)
 	}
 	var count int64
 	if err = query.Count(&count).Error; err != nil {

@@ -18,6 +18,13 @@ const edit = { is_button: true, event_action: 'update' } as MenuButton
 const grant = { code: 'settle' } as MenuButton
 
 describe('单据流转', () => {
+  it('开启提醒须有办理人，缺明细提醒须指定必需明细', () => {
+    const reminder = { field_id: 0, deadline: true, days: 3, advance: 1, missing: true }
+    const handlers = [{ kind: 'role' as const, id: 3, label: '调度' }]
+    expect(flowProblem({ ...flow, actions: [{ ...dispatch, reminder }] })).toBe('missingHandlers')
+    expect(flowProblem({ ...flow, actions: [{ ...dispatch, reminder, handlers, require_id: 0 }] })).toBe('missingRequirement')
+    expect(flowProblem({ ...flow, actions: [{ ...dispatch, reminder, handlers }] })).toBe('')
+  })
   it('按状态分别限制普通操作，保留授权动作、查看和复制', () => {
     const guarded = { ...flow, protections: setProtection(flow, '已发车', 'deny_edit', true) }
     const table = {

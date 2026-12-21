@@ -185,7 +185,7 @@
           :label="t('flow.required')"
           :options="tabOptions"
           :model-value="selected.require_id || 0"
-          @update:model-value="edit({ require_id: $event })"
+          @update:model-value="changeRequirement"
         />
         <q-select
           outlined
@@ -206,6 +206,13 @@
           :key="index"
           :handlers="selected.handlers ?? []"
           @change="edit({ handlers: $event })"
+        />
+        <strong class="sub">{{ t('reminder.title') }}</strong>
+        <document-reminder-editor
+          :key="'reminder-' + index"
+          :fields="table.table_fields"
+          :action="selected"
+          @change="edit({ reminder: $event })"
         />
       </template>
       <div class="empty" v-else><q-icon name="alt_route" size="34px" />{{ t('flow.empty') }}</div>
@@ -263,6 +270,12 @@
           <div>
             <strong>{{ a.name }}</strong> <q-icon name="arrow_forward" /> {{ a.to }}
           </div>
+          <div v-if="a.reminder?.deadline" class="locks">
+            <q-icon name="event" /> {{ t('reminder.schedule', { days: a.reminder.days, advance: a.reminder.advance }) }}
+          </div>
+          <div v-if="a.reminder?.missing && a.require_id && !present.includes(a.require_id)" class="locks">
+            <q-icon name="notification_important" /> {{ t('reminder.missing') }}
+          </div>
           <div v-if="protectionLabel(flow, a.to)" class="locks">
             <q-icon name="shield" /> {{ t(protectionLabel(flow, a.to)) }}
           </div>
@@ -312,6 +325,7 @@ import {
 import { findMenuByTableCode } from '@/utils/menu-context'
 import { useUserStore } from '@/stores/user'
 import HandlerPicker from './HandlerPicker.vue'
+import DocumentReminderEditor from './DocumentReminderEditor.vue'
 
 const props = defineProps<{
   table: RuntimeTableMetadata
@@ -415,6 +429,12 @@ function set(values: Partial<DocumentFlow>) {
 function clear() {
   protecting.value = false
   emit('change', blank())
+}
+function changeRequirement(id: number) {
+  const rule = selected.value?.reminder
+  if (!id && rule?.missing) {
+    edit({ require_id: id, reminder: rule.deadline ? { ...rule, missing: false } : undefined })
+  } else edit({ require_id: id })
 }
 function edit(values: Partial<DocumentAction>) {
   set({ actions: flow.value.actions.map((a, i) => (i === index.value ? { ...a, ...values } : a)) })

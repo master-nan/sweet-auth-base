@@ -183,7 +183,16 @@ type DocumentProtection struct {
 	DenyDelete bool   `json:"deny_delete"`
 }
 
+type DocumentReminder struct {
+	Deadline bool `json:"deadline"`
+	FieldID  int  `json:"field_id"` // 0 uses the creation date
+	Days     int  `json:"days"`
+	Advance  int  `json:"advance"`
+	Missing  bool `json:"missing"`
+}
+
 type DocumentAction struct {
+	Reminder   *DocumentReminder `json:"reminder,omitempty"`
 	Handlers   []DocumentHandler `json:"handlers,omitempty"`
 	Name       string            `json:"name"`
 	From       string            `json:"from"`
