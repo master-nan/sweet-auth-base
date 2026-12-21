@@ -36,6 +36,24 @@
         </div>
         <q-separator />
 
+        <q-btn
+          flat
+          no-caps
+          class="full-width q-px-md q-py-sm"
+          color="primary"
+          v-close-popup
+          :aria-label="t('reminder.title')"
+          @click="emit('reminders')"
+        >
+          <q-icon name="notifications_active" size="18px" class="q-mr-sm" />
+          {{ t('reminder.title') }}
+          <q-space />
+          <span class="text-caption q-ml-sm" v-if="pending !== undefined">{{
+            t('reminder.pending', { count: pending })
+          }}</span>
+          <q-icon name="chevron_right" size="18px" />
+        </q-btn>
+        <q-separator />
         <div class="notification-popover__body">
           <div v-if="store.loading" class="q-pa-md q-gutter-sm">
             <q-skeleton v-for="index in 4" :key="index" type="QToolbar" />
@@ -151,6 +169,7 @@ import {
   type NotificationSummary,
 } from '@/api/services/notification'
 import { useNotificationStore } from '@/stores/notification'
+import { getDocumentTasks } from '@/api/services/generalization'
 import { useI18n } from 'vue-i18n'
 
 const store = useNotificationStore()
@@ -175,7 +194,19 @@ const levelIcon = (level: NotificationLevel) =>
   ({ INFO: 'info', SUCCESS: 'check_circle', WARNING: 'warning', ERROR: 'error' })[level]
 const formatTime = (value: string) => date.formatDate(value, 'YYYY-MM-DD HH:mm')
 
+const emit = defineEmits<{ reminders: [] }>()
+const pending = ref<number>()
+let reminderRequest = 0
 const openPopover = () => {
+  const token = ++reminderRequest
+  pending.value = undefined
+  void getDocumentTasks({ reminder: 'all', follow: 'active', count_only: true })
+    .then((result) => {
+      if (token === reminderRequest) pending.value = result.total
+    })
+    .catch(() => {
+      /* The reminder link remains available for retry. */
+    })
   void Promise.all([store.refreshUnreadCount(), store.loadRecent()])
 }
 const retry = () => {
@@ -234,7 +265,7 @@ const openNotification = async (item: NotificationSummary) => {
   }
 }
 
-.notification-popover {
+:global(.notification-popover) {
   width: min(400px, calc(100vw - 24px));
   color: var(--app-text-strong);
   background: var(--app-surface);

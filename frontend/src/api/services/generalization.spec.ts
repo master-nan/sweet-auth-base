@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { assertControlledRuntimePath, useGeneralizationApi } from './generalization'
+import { assertControlledRuntimePath, followReminder, useGeneralizationApi } from './generalization'
 
 const post = vi.hoisted(() => vi.fn())
 vi.mock('@/boot/axios', () => ({ instance: { request: vi.fn(), post } }))
@@ -31,4 +31,34 @@ it('retries a lost response with the same token but separates edited or new draf
   expect(tokens[0]).toBeTruthy()
   expect(tokens[0]).toBe(tokens[1])
   expect(new Set(tokens).size).toBe(5)
+})
+
+it('submits only the reminder identity, server stamp and personal decision', async () => {
+  post.mockReset().mockResolvedValueOnce({ data: { success: true } })
+  await followReminder(
+    {
+      table_code: 'waybill',
+      table_name: '运单',
+      id: 17,
+      title: 'YD17',
+      status: '已创建',
+      actions: [{ name: '发车', to: '已发车', via: 'role' }],
+      reminder: {
+        kind: 'today',
+        due_on: '2026-12-21',
+        missing: '',
+        follow: 'active',
+        stamp: 'stamp',
+      },
+    },
+    'later',
+  )
+  expect(post.mock.calls[0]?.[0]).toBe('/admin/runtime/document-tasks')
+  expect(post.mock.calls[0]?.[1]).toEqual({
+    table_code: 'waybill',
+    record_id: 17,
+    action: '发车',
+    stamp: 'stamp',
+    decision: 'later',
+  })
 })

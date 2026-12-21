@@ -49,6 +49,7 @@ var catalog = []Definition{
 	{Version: 31, Key: "document_history", Contract: "v1|sys-document-history|atomic-save|master-line-changes|cursor-id", Checksum: "7ceff79f23bb69e3eca7a2e419997fba8c0aaeb63085d4507bda03a1ac8d6932"},
 	{Version: 32, Key: "write_receipts", Contract: "v1|sys-write-receipt|atomic-lowcode-form-and-workbook-deduplication", Checksum: "5668ef78dc7350a960d9ed657b5e817ca2aad74e1b821b5a59135beb820e821a"},
 	{Version: 33, Key: "document_sequences", Contract: "v1|sys-document-sequence|table-field-period|transactional-numbering", Checksum: "0079be4230b26635f6bf2cd069db316a0b39e18c9c29b6978fd0886b579e494a"},
+	{Version: 34, Key: "reminder_receipts", Contract: "v1|sys-reminder-receipt|per-user-document-action|append-only-chain", Checksum: "4f1eab33936f1cf4c5002703a1ffe34988163b8219d7392892dd1d9dd17482e1"},
 }
 
 var managedTables = []string{
@@ -58,6 +59,7 @@ var managedTables = []string{
 	"sys_document_history",
 	"sys_write_receipt",
 	"sys_document_sequence",
+	"sys_reminder_receipt",
 	"sys_table_field",
 	"sys_table_relation",
 	"sys_table_index",

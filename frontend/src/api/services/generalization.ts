@@ -14,9 +14,23 @@ export function isRevisionConflict(error: unknown) {
 
 export const taskRevision = ref(0)
 export type ReminderFilter = 'all' | 'upcoming' | 'today' | 'overdue' | 'missing'
+export type ReminderState = 'active' | 'confirmed' | 'later'
+export interface ReminderEvent {
+  decision: ReminderState
+  handled_at: number
+  until_time?: number
+}
 
 export interface DocumentTask {
-  reminder?: { kind: 'upcoming' | 'today' | 'overdue' | ''; due_on: string; missing: string }
+  reminder?: {
+    kind: 'upcoming' | 'today' | 'overdue' | ''
+    due_on: string
+    missing: string
+    follow: ReminderState
+    stamp: string
+    until_time?: number
+    history?: ReminderEvent[]
+  }
   id: number
   table_code: string
   table_name: string
@@ -34,6 +48,9 @@ export interface TaskPage {
 
 export async function getDocumentTasks(params: {
   reminder?: ReminderFilter
+  follow?: ReminderState | 'all'
+  action?: string
+  history?: boolean
   page?: number
   table_code?: string
   record_id?: number
@@ -45,6 +62,18 @@ export async function getDocumentTasks(params: {
   })
   if (!data.success) throw new Error(data.message || t('tasks.failed'))
   return data.data
+}
+
+export async function followReminder(task: DocumentTask, decision: ReminderState) {
+  if (!task.reminder || !task.actions[0]) throw new Error(t('tasks.failed'))
+  const { data } = await instance.post<ResponseData<boolean>>('/admin/runtime/document-tasks', {
+    table_code: task.table_code,
+    record_id: task.id,
+    action: task.actions[0].name,
+    stamp: task.reminder.stamp,
+    decision,
+  }, localLoadingRequestConfig)
+  if (!data.success) throw new Error(data.message || t('tasks.failed'))
 }
 
 export interface GeneralizationListResult {

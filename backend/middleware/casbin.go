@@ -159,7 +159,7 @@ func allowAuthenticatedIdentityRoute(obj, act string) bool {
 func allowControllerScopedPermissionRoute(obj, act string) bool {
 	switch obj {
 	case "/admin/runtime/document-tasks":
-		return act == "GET"
+		return act == "GET" || act == "POST"
 	case "/admin/report/query":
 		return act == "POST"
 	case "/admin/report/:id":

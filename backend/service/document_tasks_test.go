@@ -27,6 +27,9 @@ func (r taskReader) GetTable(_ context.Context, code string) (metadata.TableMeta
 
 func taskFixture(t *testing.T) (documentFixture, func(string, ...any)) {
 	f := ruleFixture(t)
+	if err := f.db.AutoMigrate(&model.SysReminderReceipt{}); err != nil {
+		t.Fatal(err)
+	}
 	f.ctx = audit.WithAuditSubject(f.ctx, audit.NewAuditSubject(7, "tester"))
 	exec := func(statement string, args ...any) {
 		t.Helper()
@@ -126,6 +129,110 @@ func TestDocumentTasks(t *testing.T) {
 	}
 	exec("UPDATE sys_user SET state=false")
 	query("", 0)
+}
+
+func TestReminderReappearsOnEscalation(t *testing.T) {
+	f, _ := taskFixture(t)
+	day := time.Date(2026, 12, 21, 10, 0, 0, 0, model.AppLocation())
+	a := f.master.FormLayout.Flow.Actions[0]
+	read := func(now time.Time) TaskReminder {
+		t.Helper()
+		hits := f.db.Raw("SELECT 42 AS id, '2026-12-21' AS due_on, false AS missing, '' AS changed")
+		var row struct {
+			Incident, Follow, Kind string
+			PreviousID             int64
+		}
+		if err := withReminderStatus(f.db, hits, 7, 1, a, now, now.Format(time.DateOnly), "all").Scan(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+		info := TaskReminder{Follow: row.Follow, Kind: row.Kind}
+		info.setReceipt(7, 1, 42, a.Name, row.Incident, row.PreviousID)
+		return info
+	}
+	info := read(day)
+	if info.Kind != "today" {
+		t.Fatal(info)
+	}
+	info.receipt.Decision = "confirmed"
+	if err := f.db.Create(&info.receipt).Error; err != nil {
+		t.Fatal(err)
+	}
+	if read(day).Follow != "confirmed" {
+		t.Fatal("confirmation lost")
+	}
+	overdue := read(day.AddDate(0, 0, 1))
+	if overdue.Kind != "overdue" || overdue.Follow != "active" {
+		t.Fatal(overdue)
+	}
+}
+
+func TestReminderDecisions(t *testing.T) {
+	f, exec := taskFixture(t)
+	exec("INSERT INTO sys_user VALUES(8,'other',true,NULL)")
+	exec("INSERT INTO sys_user_role VALUES(8,9)")
+	exec("INSERT INTO doc_masters VALUES(1,'open'),(2,'open')")
+	a := &f.master.FormLayout.Flow.Actions[0]
+	a.RequireID = 2
+	a.Reminder = &model.DocumentReminder{Missing: true}
+	other := audit.WithAuditSubject(f.ctx, audit.NewAuditSubject(8, "other"))
+	allowed := true
+	grant := func(_, _, child string) (bool, error) { return child == "" || allowed, nil }
+	query := func(ctx context.Context, status string, n int) TaskPage {
+		t.Helper()
+		p, err := f.svc.DocumentTasks(ctx, TaskQuery{Page: 1, Reminder: "all", Follow: status}, grant)
+		if err != nil || p.Total != n || len(p.Items) != n {
+			t.Fatalf("%s expected %d: %+v %v", status, n, p, err)
+		}
+		return p
+	}
+	item := query(f.ctx, "", 2).Items[0]
+	req := ReminderDecision{TableCode: item.TableCode, RecordID: item.ID, Action: a.Name, Stamp: item.Reminder.Stamp, Decision: "confirmed"}
+	follow := func(ctx context.Context, ok bool) {
+		t.Helper()
+		if err := f.svc.FollowReminder(ctx, req, grant); (err == nil) != ok {
+			t.Fatalf("%s expected success %t, got %v", req.Decision, ok, err)
+		}
+	}
+	follow(other, false)
+	allowed = false
+	follow(f.ctx, false)
+	allowed = true
+	follow(f.ctx, true)
+	follow(f.ctx, false)
+	query(other, "active", 2)
+	query(f.ctx, "active", 1)
+	req.Stamp = query(f.ctx, "confirmed", 1).Items[0].Reminder.Stamp
+	req.Decision = "active"
+	follow(f.ctx, true)
+	req.Stamp = query(f.ctx, "active", 2).Items[0].Reminder.Stamp
+	req.Decision = "later"
+	follow(f.ctx, true)
+	if query(f.ctx, "later", 1).Items[0].Reminder.UntilTime <= model.Now().Unix() {
+		t.Fatal("not snoozed")
+	}
+	history := func(ctx context.Context, expected int) {
+		t.Helper()
+		p, err := f.svc.DocumentTasks(ctx, TaskQuery{Page: 1, TableCode: req.TableCode, RecordID: req.RecordID, Action: req.Action, Reminder: "all", Follow: "all", History: true}, grant)
+		if err != nil || p.Total != 1 || len(p.Items[0].Reminder.History) != expected {
+			t.Fatalf("bad history %+v %v", p, err)
+		}
+		if expected > 0 && p.Items[0].Reminder.History[0].Decision != "later" {
+			t.Fatal("wrong order")
+		}
+	}
+	history(f.ctx, 3)
+	history(other, 0)
+	exec("UPDATE sys_reminder_receipt SET until_time=1 WHERE decision='later'")
+	req.Stamp = query(f.ctx, "active", 2).Items[0].Reminder.Stamp
+	query(f.ctx, "later", 0)
+	req.Decision = "confirmed"
+	follow(f.ctx, true)
+	a.Reminder = &model.DocumentReminder{Missing: true}
+	a.To = "adjusted"
+	req.Stamp = query(f.ctx, "active", 2).Items[0].Reminder.Stamp
+	exec("INSERT INTO doc_lines(id,master_id,label) VALUES(1,?,'done')", req.RecordID)
+	follow(f.ctx, false)
+	query(f.ctx, "all", 1)
 }
 
 func TestDocumentReminders(t *testing.T) {

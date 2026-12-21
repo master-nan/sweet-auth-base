@@ -39,8 +39,8 @@
     >
       <q-tooltip>{{ t('layout.refresh') }}</q-tooltip>
     </q-btn>
-    <document-task-center />
-    <notification-popover />
+    <document-task-center ref="taskCenter" />
+    <notification-popover @reminders="taskCenter?.openReminders()" />
     <q-btn class="toolbar-actions__avatar-btn" round flat>
       <q-avatar class="toolbar-actions__avatar" color="primary" text-color="white">
         <q-icon name="admin_panel_settings" size="20px" />
@@ -86,6 +86,9 @@ import LangSelector from '@/components/Toolbar/LangSelector.vue'
 import { useQuasar } from 'quasar'
 import NotificationPopover from '@/components/Notification/NotificationPopover.vue'
 import DocumentTaskCenter from '@/components/Toolbar/DocumentTaskCenter.vue'
+import { ref } from 'vue'
+
+const taskCenter = ref<InstanceType<typeof DocumentTaskCenter>>()
 
 const $q = useQuasar()
 const emit = defineEmits<{ 'open-settings': [] }>()

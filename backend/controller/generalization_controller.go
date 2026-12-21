@@ -127,9 +127,33 @@ func (gc *GeneralizationController) DocumentTasks(ctx *gin.Context) {
 		_ = ctx.Error(myerrors.ErrParamInvalid)
 		return
 	}
+	page, err := gc.generalizationService.DocumentTasks(ctx.Request.Context(), req, gc.taskGrant(ctx))
+	if err != nil {
+		_ = ctx.Error(err)
+		return
+	}
+	resp.SetData(page)
+}
+
+func (gc *GeneralizationController) FollowReminder(ctx *gin.Context) {
+	resp := response.NewResponse()
+	ctx.Set("response", resp)
+	var req service.ReminderDecision
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		_ = ctx.Error(myerrors.ErrParamInvalid)
+		return
+	}
+	if err := gc.generalizationService.FollowReminder(ctx.Request.Context(), req, gc.taskGrant(ctx)); err != nil {
+		_ = ctx.Error(err)
+		return
+	}
+	resp.SetData(true)
+}
+
+func (gc *GeneralizationController) taskGrant(ctx *gin.Context) service.TaskGrant {
 	user := ctx.MustGet("user").(model.SysUser)
 	menus := map[string]int{}
-	page, err := gc.generalizationService.DocumentTasks(ctx.Request.Context(), req, func(code, button, child string) (bool, error) {
+	return func(code, button, child string) (bool, error) {
 		menu := menus[code]
 		if menu == 0 {
 			id, err := gc.resolveQueryMenuId(ctx, 0, code)
@@ -154,12 +178,7 @@ func (gc *GeneralizationController) DocumentTasks(ctx *gin.Context) {
 			return true, nil
 		}
 		return gc.sysMenuService.CanTransitionDocument(user.Id, menu, button)
-	})
-	if err != nil {
-		_ = ctx.Error(err)
-		return
 	}
-	resp.SetData(page)
 }
 
 func (gc *GeneralizationController) QueryByCode(ctx *gin.Context) {

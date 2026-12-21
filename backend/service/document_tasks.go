@@ -22,7 +22,10 @@ type TaskQuery struct {
 	Page      int    `form:"page,default=1" binding:"min=1,max=1000000"`
 	Via       string `form:"via" binding:"omitempty,oneof=user role department"`
 	CountOnly bool   `form:"count_only"`
+	History   bool   `form:"history"`
 	Reminder  string `form:"reminder" binding:"omitempty,oneof=all upcoming today overdue missing"`
+	Follow    string `form:"follow" binding:"omitempty,oneof=active confirmed later all"`
+	Action    string `form:"action" binding:"max=64"`
 }
 
 type TaskAction struct {
@@ -107,7 +110,7 @@ func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.
 		members = repository.DocumentMemberships{req.Via: members[req.Via]}
 	}
 	for _, action := range flow.Actions {
-		if req.Reminder != "" && action.Reminder == nil {
+		if req.Reminder != "" && (action.Reminder == nil || req.Action != "" && req.Action != action.Name) {
 			continue
 		}
 		via := handlerMatch(action, members)

@@ -8,8 +8,8 @@ import (
 
 func TestCatalogContractsAndChecksums(t *testing.T) {
 	definitions := Catalog()
-	if len(definitions) != 33 {
-		t.Fatalf("catalog has %d definitions, want 33", len(definitions))
+	if len(definitions) != 34 {
+		t.Fatalf("catalog has %d definitions, want 34", len(definitions))
 	}
 	if err := ValidateCatalog(definitions); err != nil {
 		t.Fatalf("validate catalog: %v", err)
@@ -18,8 +18,8 @@ func TestCatalogContractsAndChecksums(t *testing.T) {
 
 func TestManagedTablesHasCompleteUniqueCatalog(t *testing.T) {
 	tables := ManagedTables()
-	if len(tables) != 60 {
-		t.Fatalf("managed table catalog has %d tables, want 60", len(tables))
+	if len(tables) != 61 {
+		t.Fatalf("managed table catalog has %d tables, want 61", len(tables))
 	}
 	seen := make(map[string]struct{}, len(tables))
 	for _, table := range tables {

@@ -17,9 +17,14 @@ import (
 )
 
 type TaskReminder struct {
-	Kind    string `json:"kind"`
-	DueOn   string `json:"due_on"`
-	Missing string `json:"missing"`
+	Kind      string          `json:"kind"`
+	DueOn     string          `json:"due_on"`
+	Missing   string          `json:"missing"`
+	Follow    string          `json:"follow"`
+	Stamp     string          `json:"stamp"`
+	UntilTime int64           `json:"until_time,omitempty"`
+	History   []ReminderEvent `json:"history,omitempty"`
+	receipt   model.SysReminderReceipt
 }
 
 type reminderAction struct {
@@ -98,6 +103,14 @@ func (gs *GeneralizationService) addReminders(ctx context.Context, table model.S
 	today := now.Format(time.DateOnly)
 	db := gs.permissionRepo.DBWithContext(ctx)
 	meta := metadata.ProjectTable(table)
+	user, err := generalizationActorID(ctx)
+	if err != nil {
+		return err
+	}
+	changed := "''"
+	if utils.HasTableField(table, "gmt_modify") {
+		changed = "COALESCE(CAST(gmt_modify AS text), '')"
+	}
 	name := "''"
 	if title != "" {
 		name = util.QuoteIdentifier(title)
@@ -126,7 +139,7 @@ func (gs *GeneralizationService) addReminders(ctx context.Context, table model.S
 		}
 		dates := reminderDate(db.Dialector.Name(), code, r.Days)
 		projected := base.Session(&gorm.Session{}).Where(map[string]any{status: a.From}).
-			Select("id, "+name+" AS title, "+dates+" AS due_on, "+missing+" AS missing", args...)
+			Select("id, "+name+" AS title, "+dates+" AS due_on, "+missing+" AS missing, "+changed+" AS changed", args...)
 		hits := db.Table("(?) AS reminder_rows", projected)
 		switch req.Reminder {
 		case "overdue":
@@ -142,6 +155,7 @@ func (gs *GeneralizationService) addReminders(ctx context.Context, table model.S
 		default:
 			return myerrors.ErrParamInvalid
 		}
+		hits = withReminderStatus(db, hits, user, table.Id, a, now, end, req.Follow)
 		var count int64
 		if err := hits.Session(&gorm.Session{}).Count(&count).Error; err != nil {
 			return err
@@ -152,24 +166,26 @@ func (gs *GeneralizationService) addReminders(ctx context.Context, table model.S
 			continue
 		}
 		var rows []struct {
-			ID      int
-			Title   string
-			DueOn   string
-			Missing bool
+			ID                     int
+			Title                  string
+			DueOn                  string
+			Missing                bool
+			Follow, Kind, Incident string
+			UntilTime, PreviousID  int64
 		}
 		if err := hits.Order("due_on, id DESC").Offset(skip).Limit(taskPageSize - len(page.Items)).Find(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {
-			info := &TaskReminder{DueOn: row.DueOn}
-			switch {
-			case row.DueOn == "", row.DueOn > end:
-			case row.DueOn < today:
-				info.Kind = "overdue"
-			case row.DueOn == today:
-				info.Kind = "today"
-			default:
-				info.Kind = "upcoming"
+			info := &TaskReminder{DueOn: row.DueOn, Kind: row.Kind, Follow: row.Follow}
+			info.setReceipt(user, table.Id, row.ID, a.Name, row.Incident, row.PreviousID)
+			if row.Follow == "later" {
+				info.UntilTime = row.UntilTime
+			}
+			if req.History && req.RecordID > 0 && req.Action != "" {
+				if err := info.history(db); err != nil {
+					return err
+				}
 			}
 			if row.Missing {
 				info.Missing = item.section.Relation.DocumentTab

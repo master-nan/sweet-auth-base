@@ -390,6 +390,7 @@ func InitRouter(app *App) *gin.Engine {
 		// 通用低代码
 		adminGroup.POST("/generalization/query/code/:code", app.GeneralizationController.QueryByCode)
 		adminGroup.GET("/runtime/document-tasks", app.GeneralizationController.DocumentTasks)
+		adminGroup.POST("/runtime/document-tasks", app.GeneralizationController.FollowReminder)
 		adminGroup.GET("/generalization/detail/code/:code/:id", app.GeneralizationController.DetailByCode)
 		adminGroup.POST("/generalization/create", app.GeneralizationController.Create)
 		adminGroup.PUT("/generalization/update", app.GeneralizationController.Update)

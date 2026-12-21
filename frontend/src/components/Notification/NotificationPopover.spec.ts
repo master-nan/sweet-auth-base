@@ -3,6 +3,8 @@ import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const notify = vi.hoisted(() => vi.fn())
+const tasks = vi.hoisted(() => vi.fn())
+vi.mock('@/api/services/generalization', () => ({ getDocumentTasks: tasks }))
 const router = vi.hoisted(() => ({
   push: vi.fn(),
   resolve: vi.fn(() => ({ matched: [{ path: '/admin/system/application' }] })),
@@ -122,6 +124,7 @@ const summary = (overrides: Record<string, unknown> = {}) => ({
 
 describe('NotificationPopover', () => {
   beforeEach(() => {
+    tasks.mockReset().mockResolvedValue({ total: 3 })
     store.unreadCount = 0
     store.recentItems = []
     store.loading = false
@@ -144,6 +147,21 @@ describe('NotificationPopover', () => {
     expect(store.refreshUnreadCount).toHaveBeenCalledOnce()
     expect(store.loadRecent).toHaveBeenCalledOnce()
     expect(wrapper.text()).toContain('暂无通知')
+  })
+
+  it('opens pending reminders separately from unread notifications', async () => {
+    const wrapper = mountPopover()
+    wrapper.findComponent(QMenuStub).vm.$emit('before-show')
+    await Promise.resolve()
+    await wrapper.vm.$nextTick()
+    expect(tasks).toHaveBeenCalledWith({ reminder: 'all', follow: 'active', count_only: true })
+    const button = wrapper.get('[aria-label="业务提醒"]')
+    expect(button.text()).toContain('待处理 3 项')
+    await button.trigger('click')
+    expect(wrapper.emitted('reminders')).toHaveLength(1)
+    expect(store.markAllRead).not.toHaveBeenCalled()
+    expect(store.markRead).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-badge]').exists()).toBe(false)
   })
 
   it('renders real unread values and caps counts above 99', async () => {

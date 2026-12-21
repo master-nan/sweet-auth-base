@@ -16,7 +16,9 @@
       <header>
         <q-icon name="assignment_turned_in" color="primary" size="22px" />
         <strong>{{ t(tab === 'tasks' ? 'tasks.title' : 'reminder.title') }}</strong>
-        <span v-if="data && !error && !loading">{{ t('tasks.total', { count: data.total }) }}</span>
+        <span v-if="data && !error && !loading">{{
+          t(tab === 'reminders' ? 'reminder.total' : 'tasks.total', { count: data.total })
+        }}</span>
         <q-space />
         <q-btn
           flat
@@ -53,6 +55,18 @@
           v-model="filter"
           @update:model-value="load(1)"
           :aria-label="t('reminder.filter')"
+        />
+        <q-select
+          v-if="tab === 'reminders'"
+          dense
+          outlined
+          hide-bottom-space
+          emit-value
+          map-options
+          :options="followOptions"
+          v-model="follow"
+          @update:model-value="load(1)"
+          :aria-label="t('reminder.state')"
         />
         <q-select
           dense
@@ -120,6 +134,13 @@
                   <q-icon name="schedule" /> {{ t('reminder.' + task.reminder.kind) }}
                 </span>
                 <time v-if="task.reminder.due_on">{{ task.reminder.due_on }}</time>
+                <span class="text-grey-8" v-if="task.reminder.follow === 'confirmed'">
+                  <q-icon name="done_all" /> {{ t('reminder.confirmed') }}
+                </span>
+                <span v-if="task.reminder.until_time">
+                  <q-icon name="snooze" />
+                  {{ t('reminder.until', { time: formatTime(task.reminder.until_time) }) }}
+                </span>
                 <span v-if="task.reminder.missing" class="missing">
                   <q-icon name="error_outline" />
                   {{ t('reminder.noLine', { tab: task.reminder.missing }) }}
@@ -135,15 +156,18 @@
                 <q-icon :name="icons[kind]" size="16px" /> {{ t('tasks.' + kind) }}
               </div>
             </div>
-            <q-btn
-              flat
-              dense
-              no-caps
-              color="primary"
-              :label="t('tasks.open')"
-              icon-right="chevron_right"
-              @click="visit(task)"
-            />
+            <div class="row no-wrap justify-end items-center">
+              <q-btn
+                flat
+                dense
+                no-caps
+                color="primary"
+                :label="t('tasks.open')"
+                :icon-right="task.reminder ? undefined : 'chevron_right'"
+                @click="visit(task)"
+              />
+              <ReminderActions v-if="task.reminder" :task="task" @reload="load(page)" />
+            </div>
           </div>
         </template>
       </div>
@@ -164,13 +188,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useQuasar } from 'quasar'
+import { date, useQuasar } from 'quasar'
+import ReminderActions from './ReminderActions.vue'
 import { useI18n } from 'vue-i18n'
 import {
   getDocumentTasks,
   taskRevision,
   type DocumentTask,
   type ReminderFilter,
+  type ReminderState,
   type TaskPage,
 } from '@/api/services/generalization'
 import type { HandlerKind } from '@/api/services/sys-table'
@@ -186,6 +212,14 @@ const data = ref<TaskPage>()
 const page = ref(1)
 const tab = ref<'tasks' | 'reminders'>('tasks')
 const filter = ref<ReminderFilter>('all')
+const follow = ref<ReminderState | 'all'>('active')
+const followOptions = computed(() =>
+  ['active', 'confirmed', 'later', 'all'].map((value) => ({
+    value,
+    label: t('reminder.' + (value === 'all' ? 'anyState' : value)),
+  })),
+)
+const formatTime = (seconds: number) => date.formatDate(seconds * 1000, 'MM-DD HH:mm')
 const reminderOptions = computed(() =>
   ['all', 'upcoming', 'today', 'overdue', 'missing'].map((value) => ({
     value,
@@ -213,7 +247,7 @@ async function load(next: number) {
   try {
     const result = await getDocumentTasks({
       page: next,
-      ...(tab.value === 'reminders' && { reminder: filter.value }),
+      ...(tab.value === 'reminders' && { reminder: filter.value, follow: follow.value }),
       ...(via.value && { via: via.value }),
       ...(table.value && { table_code: table.value }),
     })
@@ -233,11 +267,17 @@ async function load(next: number) {
 function switchTab(next: 'tasks' | 'reminders') {
   tab.value = next
   filter.value = 'all'
+  follow.value = 'active'
   tables.value = {}
   table.value = ''
   via.value = ''
   void load(1)
 }
+function openReminders() {
+  open.value = true
+  switchTab('reminders')
+}
+defineExpose({ openReminders })
 function openCenter() {
   open.value = true
   switchTab('tasks')
@@ -317,7 +357,7 @@ small,
 .grid {
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(0, 1.65fr) minmax(0, 0.8fr) minmax(0, 1.65fr) minmax(0, 0.9fr) 88px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.8fr) minmax(0, 1.8fr) minmax(0, 0.9fr) 104px;
   align-items: center;
   padding: 14px 22px;
   overflow-wrap: anywhere;
