@@ -91,6 +91,56 @@ func TestDocumentFlowTransaction(t *testing.T) {
 	}
 }
 
+func TestStateProtection(t *testing.T) {
+	f := newDocumentFixture(t, testutil.OpenSQLite(t))
+	field := &f.master.TableFields[1]
+	field.Basic = model.Basic{Id: 11, State: true}
+	field.TableId, field.InputType = f.master.Id, enum.InputType
+	flow := testDocumentFlow(11, 0)
+	flow.Protections = []model.DocumentProtection{{State: "closed", DenyEdit: true, DenyDelete: true}}
+	f.master.FormLayout = &model.FormLayout{Flow: flow}
+	if err := f.db.Exec("INSERT INTO doc_masters(id,label) VALUES(1,'open'), (2,'closed')").Error; err != nil {
+		t.Fatal(err)
+	}
+	before := f.snapshot(t)
+	expect := func(err error, message string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), message) {
+			t.Fatalf("expected %s, got %v", message, err)
+		}
+	}
+	_, err := f.svc.SaveDocument(f.ctx, f.master, 2, map[string]any{"label": "open"}, nil)
+	expect(err, "禁止编辑")
+	add := request.DocumentChanges{Added: []map[string]any{{"label": "line"}}}
+	_, err = f.save(2, "closed", add, request.DocumentChanges{})
+	expect(err, "禁止编辑")
+	expect(f.svc.DeleteWithDataPermission(f.ctx, f.master, 2), "禁止删除")
+	expect(f.svc.BatchDeleteWithDataPermission(f.ctx, f.master, []int{1, 2}), "禁止删除")
+	f.assertUnchanged(t, before)
+
+	// Only an authorized configured action may take a protected record back to open.
+	back := request.DocumentTransition{FieldID: 11, Name: "return", From: "closed", To: "open"}
+	if err := f.svc.TransitionDocument(f.ctx, f.master, 2, back, false, nil); err != myerrors.ErrPermissionDenied {
+		t.Fatal(err)
+	}
+	if err := f.svc.TransitionDocument(f.ctx, f.master, 2, back, false, func(string, string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	flow.Protections = []model.DocumentProtection{{State: "open", DenyDelete: true}}
+	if _, err = f.save(2, "open", add, request.DocumentChanges{}); err != nil {
+		t.Fatal(err)
+	}
+	expect(f.svc.DeleteWithDataPermission(f.ctx, f.master, 1), "禁止删除")
+	flow.Protections = []model.DocumentProtection{{State: "open", DenyEdit: true}}
+	if err := f.svc.DeleteWithDataPermission(f.ctx, f.master, 1); err != nil {
+		t.Fatal(err)
+	}
+	flow.Enabled = false
+	if _, err := f.save(2, "edited", request.DocumentChanges{}, request.DocumentChanges{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFlowConfigurationAndTransfer(t *testing.T) {
 	const id = 123001
 	s, db := moduleFixture(t, id-1, true)
@@ -100,6 +150,7 @@ func TestFlowConfigurationAndTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 	current.Layout.Flow = testDocumentFlow(id+10, id+30)
+	current.Layout.Flow.Protections = []model.DocumentProtection{{State: "closed", DenyEdit: true}}
 	if err = s.updateFormLayout(ctx, id, &request.FormLayoutEdit{Layout: *current.Layout}); err != nil {
 		t.Fatal(err)
 	}
@@ -107,10 +158,23 @@ func TestFlowConfigurationAndTransfer(t *testing.T) {
 	if err != nil || !diff.Compatible || len(diff.Changes) == 0 {
 		t.Fatalf("diff: %+v %v", diff, err)
 	}
+	hasProtection := false
 	for _, change := range diff.Changes {
+		if change.Key == "deny_edit" && change.Object == "closed" {
+			hasProtection = true
+		}
 		if change.Area != "flow" {
 			t.Fatalf("unrelated diff: %+v", change)
 		}
+	}
+	if !hasProtection {
+		t.Fatal("protection missing from diff")
+	}
+	if err := s.metadataRuntime.CheckDocumentOwner(ctx, id+1, 0); err == nil || !strings.Contains(err.Error(), "状态保护") {
+		t.Fatal("standalone child write", err)
+	}
+	if err := s.metadataRuntime.CheckDocumentOwner(ctx, id+1, id); err != nil {
+		t.Fatal(err)
 	}
 	pkg, err := s.ExportDesign(ctx, id, "")
 	if err != nil {
@@ -127,6 +191,9 @@ func TestFlowConfigurationAndTransfer(t *testing.T) {
 	}
 	if err = dest.validate(layout); err != nil {
 		t.Fatal(err)
+	}
+	if len(layout.Flow.Protections) != 1 || layout.Flow.Protections[0] != current.Layout.Flow.Protections[0] {
+		t.Fatal("protection not transferred")
 	}
 	check, err := s.CompareDesignVersions(ctx, id, 0, 1)
 	if err != nil {
@@ -153,6 +220,13 @@ func TestDocumentFlowRejectsBrokenBindings(t *testing.T) {
 		func(flow *model.DocumentFlow) { flow.Actions[0].To = "open" },
 		func(flow *model.DocumentFlow) { flow.Actions[1].Name = "close" },
 		func(flow *model.DocumentFlow) { flow.Initial = "unreachable" },
+		func(flow *model.DocumentFlow) {
+			flow.Protections = []model.DocumentProtection{{State: "unknown", DenyEdit: true}}
+		},
+		func(flow *model.DocumentFlow) { flow.Protections = []model.DocumentProtection{{State: "closed"}} },
+		func(flow *model.DocumentFlow) {
+			flow.Protections = []model.DocumentProtection{{State: "open", DenyEdit: true}, {State: "open", DenyDelete: true}}
+		},
 		func(flow *model.DocumentFlow) { field.IsUpdateReadonly = true },
 	} {
 		flow := testDocumentFlow(11, 2)

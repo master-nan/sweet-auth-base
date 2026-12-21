@@ -222,6 +222,9 @@ export function designDiff(review: DesignReview, incoming: DesignPackage, label:
         if (!flow?.field_id) return []
         return [
           [field(flow.field_id), flow.initial, !flow.enabled && label('disabled')].filter(Boolean).join(' · '),
+          ...(flow.protections ?? []).map((p) =>
+            [p.state, p.deny_edit && label('denyEdit'), p.deny_delete && label('denyDelete')].filter(Boolean).join(' · '),
+          ),
           ...flow.actions.map((a) =>
             [
               a.name, a.from + ' → ' + a.to, a.require_id && name(a.require_id), a.button_code,

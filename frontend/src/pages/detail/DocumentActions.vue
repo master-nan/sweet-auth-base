@@ -1,4 +1,7 @@
 <template>
+  <q-chip v-if="restriction" dense square icon="lock_outline" class="q-mx-none">
+    {{ t(restriction) }}
+  </q-chip>
   <q-btn v-if="failed" flat dense no-caps icon="refresh" :label="t('tasks.retry')" @click="retry++">
     <q-tooltip>{{ t('tasks.noAccess') }}</q-tooltip>
   </q-btn>
@@ -42,6 +45,9 @@
         <div class="note" v-if="tab">
           <q-icon name="table_rows" /> {{ t('flow.requiredLine', { tab }) }}
         </div>
+        <div class="note" v-if="targetRestriction">
+          <q-icon name="shield" /> {{ pending.to }} · {{ t(targetRestriction) }}
+        </div>
         <div class="note" v-for="rule in locks" :key="rule.name">
           <q-icon name="lock_outline" /> {{ rule.name }}
         </div>
@@ -83,7 +89,7 @@ import {
   isRevisionConflict,
   type DocumentTask,
 } from '@/api/services/generalization'
-import { availableActions, actionsAt } from './document-flow'
+import { availableActions, actionsAt, protectionLabel } from './document-flow'
 
 const props = defineProps<{
   revision: string
@@ -101,6 +107,8 @@ const saving = ref(false)
 const flow = computed(() => props.table.form_layout?.flow)
 const status = computed(() => props.table.table_fields.find((f) => f.id === flow.value?.field_id))
 const state = computed(() => status.value && props.record[status.value.field_code])
+const restriction = computed(() => protectionLabel(flow.value, state.value))
+const targetRestriction = computed(() => protectionLabel(flow.value, pending.value?.to))
 const assignment = shallowRef<DocumentTask>()
 const failed = ref(false)
 const retry = ref(0)

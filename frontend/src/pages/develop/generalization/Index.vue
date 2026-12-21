@@ -120,6 +120,9 @@
 
           <template v-slot:body-cell-actions="props">
             <q-td :props="props" class="q-gutter-xs">
+              <q-icon v-if="rowRestriction(props.row)" name="lock_outline" size="16px" :aria-label="t(rowRestriction(props.row))">
+                <q-tooltip>{{ t(rowRestriction(props.row)) }}</q-tooltip>
+              </q-icon>
               <q-btn
                 v-for="btn in lineButtons"
                 :key="btn.id || btn.code"
@@ -186,6 +189,9 @@
                 <div class="generalization-master-code">{{ getMasterRowSubtitle(row) }}</div>
               </div>
               <div v-if="lineButtons.length" class="generalization-master-actions">
+                <q-icon v-if="rowRestriction(row)" name="lock_outline" size="16px" :aria-label="t(rowRestriction(row))">
+                  <q-tooltip>{{ t(rowRestriction(row)) }}</q-tooltip>
+                </q-icon>
                 <q-btn
                   v-for="btn in lineButtons"
                   :key="btn.id || btn.code"
@@ -343,7 +349,7 @@
                 icon="edit"
                 color="primary"
                 size="sm"
-                :disable="detailLoading"
+                :disable="detailLoading || actionBlocked(detailTable, props.row, 'update')"
                 @click="openDetailEditDialog(props.row)"
               >
                 <q-tooltip>{{ t('ui.editSubdata') }}</q-tooltip>
@@ -355,7 +361,7 @@
                 icon="delete"
                 color="negative"
                 size="sm"
-                :disable="detailLoading"
+                :disable="detailLoading || actionBlocked(detailTable, props.row, 'delete')"
                 @click="confirmDetailDelete(props.row)"
               >
                 <q-tooltip>{{ t('ui.deleteChildData') }}</q-tooltip>
@@ -507,6 +513,9 @@
 
       <template v-slot:body-cell-actions="props">
         <q-td :props="props" class="q-gutter-xs">
+          <q-icon v-if="rowRestriction(props.row)" name="lock_outline" size="16px" :aria-label="t(rowRestriction(props.row))">
+            <q-tooltip>{{ t(rowRestriction(props.row)) }}</q-tooltip>
+          </q-icon>
           <q-btn
             v-for="btn in lineButtons"
             :key="btn.id || btn.code"
@@ -643,6 +652,7 @@ defineOptions({ name: 'generalization_page' })
 import BaseContent from '@/components/BaseContent/BaseContent.vue'
 import MasterDetailPage from '@/components/MasterDetail/MasterDetailPage.vue'
 import DocumentHistory from '@/pages/detail/DocumentHistory.vue'
+import { actionBlocked, protectionLabel } from '@/pages/detail/document-flow'
 import ExcelTransfer from './ExcelTransfer.vue'
 import StandardTableToolbar from '@/components/Table/StandardTableToolbar.vue'
 import TableColumnSelector from '@/components/Table/TableColumnSelector.vue'
@@ -1267,6 +1277,10 @@ async function openVersionedEditor(id: number, detail: boolean) {
   )
   if (request !== editingRequest || code !== (detail ? detailTable : currentTable).value?.table_code ||
     !res.success || !res.data) return
+  if (actionBlocked((detail ? detailTable : currentTable).value, res.data, 'update')) {
+    $q.notify({ type: 'warning', message: t('flow.protectedEdit') })
+    return
+  }
   generalizationApi.resetAttempt()
   if (detail) {
     detailFormReadonly.value = false
@@ -1591,7 +1605,19 @@ const validateParamsWithSchema = (schemaText: string, data: Record<string, any>)
   }
 }
 
+const protectedStateField = computed(() => {
+  const flow = currentTable.value?.form_layout?.flow
+  if (flow?.enabled && flow.protections?.length)
+    return currentTable.value?.table_fields.find(f => f.id === flow.field_id)?.field_code
+  return undefined
+})
+function rowRestriction(row: Record<string, unknown>) {
+  const code = protectedStateField.value
+  return code ? protectionLabel(currentTable.value?.form_layout?.flow, row[code]) : ''
+}
+
 const isButtonDisabled = (button: MenuButton, row?: Record<string, any>) => {
+  if (actionBlocked(currentTable.value, row, button.event_action)) return true
   return evaluateButtonDisabled(button, {
     row: row || null,
     selection: selected.value,
@@ -1787,6 +1813,11 @@ const executeMenuButtonAction = async (
 
 const handleMenuButtonClick = (button: MenuButton, row?: Record<string, any>) => {
   if (isButtonDisabled(button, row)) return
+  if (button.event_action === String(SysMenuButtonEventAction.BATCH_DELETE) &&
+    selected.value.some(item => actionBlocked(currentTable.value, item, button.event_action))) {
+    $q.notify({ type: 'warning', message: t('flow.protectedSelection') })
+    return
+  }
 
   const proceed = () => {
     if (button.params_schema) {

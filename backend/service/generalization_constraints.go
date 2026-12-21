@@ -8,6 +8,7 @@ import (
 
 	"backend/enum"
 	myerrors "backend/internal/errors"
+	"backend/internal/metadata"
 	"backend/internal/utils"
 	"backend/model"
 	"backend/repository"
@@ -114,7 +115,16 @@ func (gs GeneralizationService) guardDelete(ctx context.Context, tx *gorm.DB, ta
 	if !ok {
 		return myerrors.ErrDataPermissionRuntimeFailed
 	}
-	if len(gs.references) == 0 {
+	flow := activeFlow(table)
+	var status string
+	if flow != nil && slices.ContainsFunc(flow.Protections, func(p model.DocumentProtection) bool { return p.DenyDelete }) {
+		code, err := validateDocumentFlow(flow, metadata.ProjectTable(table), nil)
+		if err != nil {
+			return err
+		}
+		status = code
+	}
+	if len(gs.references) == 0 && status == "" {
 		return nil
 	}
 	records := repo.WithDocumentDB(tx)
@@ -123,6 +133,9 @@ func (gs GeneralizationService) guardDelete(ctx context.Context, tx *gorm.DB, ta
 		row, err := records.LockDocumentRow(ctx, table, id, nil, access)
 		if err != nil {
 			return err
+		}
+		if status != "" && protectionAt(flow, row[status]).DenyDelete {
+			return myerrors.NewValidationError("所选单据中有当前状态禁止删除的记录，本次未删除任何单据")
 		}
 		for _, ref := range gs.references {
 			if ref.parent.Id != table.Id || row[ref.key] == nil || row[ref.key] == "" {

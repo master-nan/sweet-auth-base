@@ -3,7 +3,7 @@ import type { DocumentTask } from '@/api/services/generalization'
 import type { MenuButton } from '@/api/services/sys-menu'
 import type { DocumentFlow, TableField } from '@/api/services/sys-table'
 import { SysTableFieldInputType, SysTableFieldType } from '@/types/enum'
-import { actionsAt, availableActions, canTrackState, flowProblem } from './document-flow'
+import { actionBlocked, actionsAt, availableActions, canTrackState, flowProblem, flowStates, protectionLabel, setProtection } from './document-flow'
 
 const dispatch = { name: '确认发车', from: '已创建', to: '已发车', require_id: 8 }
 const settle = { name: '提交结算', from: '已发车', to: '待结算', button_code: 'settle' }
@@ -18,6 +18,36 @@ const edit = { is_button: true, event_action: 'update' } as MenuButton
 const grant = { code: 'settle' } as MenuButton
 
 describe('单据流转', () => {
+  it('按状态分别限制普通操作，保留授权动作、查看和复制', () => {
+    const guarded = { ...flow, protections: setProtection(flow, '已发车', 'deny_edit', true) }
+    const table = {
+      table_fields: [{ id: 23, field_code: 'status' }] as TableField[],
+      form_layout: { columns: 2 as const, tabs: [], sections: [], flow: guarded },
+    }
+    const row = { status: '已发车' }
+    expect(flowStates(guarded)).toEqual(['已创建', '已发车', '待结算'])
+    expect(protectionLabel(guarded, row.status)).toBe('flow.denyEdit')
+    expect(actionBlocked(table, row, 'update')).toBe(true)
+    expect(actionBlocked(table, row, 'delete')).toBe(false)
+    expect(actionBlocked(table, {status:'已创建'}, 'update')).toBe(false)
+    guarded.protections = setProtection(guarded, '已发车', 'deny_delete', true)
+    expect(protectionLabel(guarded, row.status)).toBe('flow.both')
+    expect(availableActions(guarded, row.status, [edit, detail, grant])).toEqual([settle])
+    for (const action of ['delete', 'batch_delete']) expect(actionBlocked(table, row, action)).toBe(true)
+    for (const action of ['detail', 'copy', 'create']) expect(actionBlocked(table, row, action)).toBe(false)
+    guarded.enabled = false
+    expect(actionBlocked(table, row, 'delete')).toBe(false)
+    expect(protectionLabel(guarded, row.status)).toBe('')
+  })
+
+  it('状态重命名时标记悬空限制，取消最后一项时清空保护', () => {
+    const draft = { ...flow, protections: setProtection(flow, '待结算', 'deny_delete', true) }
+    expect(flowProblem(draft)).toBe('')
+    expect(flowProblem({ ...draft, actions: [dispatch] })).toBe('invalidProtection')
+    expect(flowProblem({ ...draft, protections: [...draft.protections, ...draft.protections] })).toBe('invalidProtection')
+    expect(setProtection(draft, '待结算', 'deny_delete', false)).toEqual([])
+    expect(draft.protections).toHaveLength(1)
+  })
   it('分派动作须命中服务端返回的当前状态、动作名和目标，不能代替菜单授权', () => {
     const assigned: DocumentFlow = {
       ...flow,

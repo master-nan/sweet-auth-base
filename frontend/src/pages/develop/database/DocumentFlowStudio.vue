@@ -58,8 +58,8 @@
           v-for="(a, i) in flow.actions"
           :key="i"
           clickable
-          :active="i === index"
-          @click="index = i"
+          :active="!protecting && i === index"
+          @click="selectAction(i)"
         >
           <q-item-section avatar
             ><span class="sequence">{{ i + 1 }}</span></q-item-section
@@ -75,12 +75,62 @@
         </q-item>
       </q-list>
       <div v-if="!flow.actions.length" class="empty">{{ t('flow.empty') }}</div>
+      <q-separator class="q-my-sm" />
+      <q-item clickable :active="protecting" @click="protecting = true">
+        <q-item-section avatar><q-icon name="shield" size="21px" /></q-item-section>
+        <q-item-section>{{ t('flow.protection') }}</q-item-section>
+        <q-item-section side v-if="flow.protections?.length">
+          <q-badge color="primary">{{ flow.protections.length }}</q-badge>
+        </q-item-section>
+        <q-item-section side><q-icon name="chevron_right" size="18px" /></q-item-section>
+      </q-item>
     </nav>
     <main>
       <div v-if="problem" class="issue" role="alert">
         <q-icon name="error_outline" /> {{ t('flow.' + problem) }}
       </div>
-      <template v-if="selected">
+      <template v-if="protecting">
+        <div class="heading">
+          <strong>{{ t('flow.protection') }}</strong>
+        </div>
+        <q-markup-table v-if="states.length" class="protection-table" flat bordered wrap-cells>
+          <thead>
+            <tr>
+              <th class="text-left">{{ t('flow.current') }}</th>
+              <th v-for="op in operations" :key="op.key">{{ t(op.label) }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="name in states" :key="name" :class="{ simulated: name === state }">
+              <td>
+                <q-btn flat dense no-caps color="primary" :label="name" @click="state = name">
+                  <q-tooltip>{{ t('flow.preview') }}</q-tooltip>
+                </q-btn>
+              </td>
+              <td v-for="op in operations" :key="op.key" class="text-center">
+                <q-checkbox
+                  :aria-label="name + ' ' + t(op.label)"
+                  :model-value="!!flow.protections?.find((p) => p.state === name)?.[op.key]"
+                  @update:model-value="updateProtection(name, op.key, $event)"
+                />
+              </td>
+            </tr>
+          </tbody>
+        </q-markup-table>
+        <div v-else class="empty">{{ t('flow.empty') }}</div>
+        <div v-for="item in obsolete" :key="item.state" class="issue result">
+          {{ item.state }}
+          <q-btn
+            flat
+            dense
+            icon="delete_outline"
+            color="negative"
+            :label="t('flow.clearProtection')"
+            @click="removeProtection(item.state)"
+          />
+        </div>
+      </template>
+      <template v-else-if="selected">
         <div class="heading">
           <strong>{{ selected.name || t('flow.unnamed') }}</strong>
           <q-btn
@@ -152,7 +202,11 @@
           <q-tooltip>{{ t('flow.permissionTip') }}</q-tooltip>
         </q-select>
         <strong class="sub">{{ t('tasks.handlers') }}</strong>
-        <handler-picker :key="index" :handlers="selected.handlers ?? []" @change="edit({ handlers: $event })" />
+        <handler-picker
+          :key="index"
+          :handlers="selected.handlers ?? []"
+          @change="edit({ handlers: $event })"
+        />
       </template>
       <div class="empty" v-else><q-icon name="alt_route" size="34px" />{{ t('flow.empty') }}</div>
     </main>
@@ -175,6 +229,12 @@
         :model-value="state"
         @update:model-value="state = $event"
       />
+      <div v-if="flow.enabled && state" class="operation-summary">
+        <span v-for="op in operations" :key="op.key" :class="{ restricted: guard?.[op.key] }">
+          <q-icon :name="guard?.[op.key] ? 'lock_outline' : 'lock_open'" size="16px" />
+          {{ t(guard?.[op.key] ? op.label : op.open) }}
+        </span>
+      </div>
       <div v-if="!flow.enabled || !available.length" class="empty">
         {{ t(flow.enabled ? 'flow.end' : 'flow.offline') }}
       </div>
@@ -202,6 +262,9 @@
         <div class="trial" v-for="a in available" :key="a.name">
           <div>
             <strong>{{ a.name }}</strong> <q-icon name="arrow_forward" /> {{ a.to }}
+          </div>
+          <div v-if="protectionLabel(flow, a.to)" class="locks">
+            <q-icon name="shield" /> {{ t(protectionLabel(flow, a.to)) }}
           </div>
           <div v-if="locks(a.to)" class="locks">
             <q-icon name="lock_outline" /> {{ t('flow.locks') }} · {{ locks(a.to) }}
@@ -237,7 +300,15 @@ import type {
   RuntimeTableMetadata,
   TableRelation,
 } from '@/api/services/sys-table'
-import { actionsAt, canTrackState, flowProblem } from '@/pages/detail/document-flow'
+import {
+  actionsAt,
+  canTrackState,
+  flowProblem,
+  flowStates,
+  protectionAt,
+  protectionLabel,
+  setProtection,
+} from '@/pages/detail/document-flow'
 import { findMenuByTableCode } from '@/utils/menu-context'
 import { useUserStore } from '@/stores/user'
 import HandlerPicker from './HandlerPicker.vue'
@@ -282,13 +353,30 @@ const state = ref('')
 const present = ref<number[]>([])
 const permission = ref(true)
 const assigned = ref(true)
-const states = computed(() =>
-  Array.from(
-    new Set(
-      [flow.value.initial, ...flow.value.actions.flatMap((a) => [a.from, a.to])].filter(Boolean),
-    ),
-  ),
+const states = computed(() => flowStates(flow.value))
+const protecting = ref(false)
+const operations = [
+  { key: 'deny_edit', label: 'flow.denyEdit', open: 'flow.allowEdit' },
+  { key: 'deny_delete', label: 'flow.denyDelete', open: 'flow.allowDelete' },
+] as const
+const obsolete = computed(() =>
+  flow.value.protections?.filter((p) => !states.value.includes(p.state)),
 )
+const guard = computed(() => protectionAt(flow.value, state.value))
+function selectAction(i: number) {
+  protecting.value = false
+  index.value = i
+}
+function removeProtection(name: string) {
+  set({ protections: (flow.value.protections ?? []).filter((p) => p.state !== name) })
+}
+function updateProtection(name: string, key: 'deny_edit' | 'deny_delete', value: boolean) {
+  state.value = name
+  set({ protections: setProtection(flow.value, name, key, value) })
+}
+watch(states, (names) => {
+  if (!names.includes(state.value)) state.value = flow.value.initial
+})
 const available = computed(() => actionsAt(flow.value, state.value))
 const needed = computed(() =>
   props.tabs.filter((tab) => available.value.some((a) => a.require_id === tab.id)),
@@ -325,12 +413,14 @@ function set(values: Partial<DocumentFlow>) {
   emit('change', { ...flow.value, ...values })
 }
 function clear() {
+  protecting.value = false
   emit('change', blank())
 }
 function edit(values: Partial<DocumentAction>) {
   set({ actions: flow.value.actions.map((a, i) => (i === index.value ? { ...a, ...values } : a)) })
 }
 function add() {
+  protecting.value = false
   const actions = flow.value.actions
   index.value = actions.length
   set({
@@ -449,10 +539,10 @@ nav .heading {
 }
 .q-field + .q-field:not(.setup .q-field),
 .pair,
-.q-checkbox {
+aside .q-checkbox {
   margin-top: 16px;
 }
-.q-checkbox {
+aside .q-checkbox {
   display: flex;
   width: fit-content;
 }
@@ -468,6 +558,40 @@ nav .heading {
   margin-top: 16px;
   border-left: 3px solid var(--q-warning);
   background: var(--app-surface-muted);
+}
+.protection-table {
+  th,
+  td {
+    padding: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  th {
+    background: var(--app-surface-muted);
+    color: var(--app-text-muted);
+  }
+  th:not(:first-child) {
+    width: 29%;
+  }
+  .q-btn {
+    max-width: 100%;
+    text-align: left;
+  }
+  .simulated {
+    background: var(--app-primary-soft);
+  }
+}
+.operation-summary {
+  display: flex;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+  color: var(--app-text-muted);
+  font-size: 13px;
+  .restricted {
+    color: var(--app-text-strong);
+    font-weight: 600;
+  }
 }
 .trial {
   margin-top: 20px;

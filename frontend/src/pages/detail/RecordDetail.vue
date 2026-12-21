@@ -192,6 +192,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import DocumentDetails from './DocumentDetails.vue'
 import DocumentHistory from './DocumentHistory.vue'
+import { actionBlocked } from './document-flow'
 import DocumentActions from './DocumentActions.vue'
 import { documentRelations } from './document-lines'
 import { formSections } from '@/utils/form-layout'
@@ -687,6 +688,7 @@ function readRecordValue(path: string) {
 
 function isDetailButtonDisabled(button: MenuButton) {
   if (loading.value || executingButtonCode.value || button.is_disabled || !record.value) return true
+  if (actionBlocked(table.value, record.value, button.event_action)) return true
   return evaluateButtonDisabled(button, {
     row: record.value,
     selection: record.value ? [record.value] : [],

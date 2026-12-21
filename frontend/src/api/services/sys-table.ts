@@ -188,11 +188,18 @@ export interface DocumentAction {
   button_code?: string
 }
 
+export interface DocumentProtection {
+  state: string
+  deny_edit: boolean
+  deny_delete: boolean
+}
+
 export interface DocumentFlow {
   enabled: boolean
   field_id: number
   initial: string
   actions: DocumentAction[]
+  protections?: DocumentProtection[]
 }
 
 export type NumberPeriod = 'none' | 'year' | 'month' | 'day'

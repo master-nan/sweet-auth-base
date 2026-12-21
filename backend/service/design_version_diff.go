@@ -115,6 +115,10 @@ func (a designSnapshot) values() (map[versionKey]string, map[string]string) {
 		put("flow", a.Table, "enabled", flow.Enabled)
 		put("flow", a.Table, "field", ref(flow.FieldID))
 		put("flow", a.Table, "initial", flow.Initial)
+		for _, p := range flow.Protections {
+			put("flow", p.State, "deny_edit", p.DenyEdit)
+			put("flow", p.State, "deny_delete", p.DenyDelete)
+		}
 		for i, action := range flow.Actions {
 			key := fmt.Sprintf("#%02d · %s", i+1, action.Name)
 			put("flow", key, "from", action.From)

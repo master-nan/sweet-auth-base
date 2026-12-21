@@ -170,10 +170,17 @@ type DocumentNumbering struct {
 }
 
 type DocumentFlow struct {
-	Enabled bool             `json:"enabled"`
-	FieldID int              `json:"field_id"`
-	Initial string           `json:"initial"`
-	Actions []DocumentAction `json:"actions"`
+	Enabled     bool                 `json:"enabled"`
+	FieldID     int                  `json:"field_id"`
+	Initial     string               `json:"initial"`
+	Actions     []DocumentAction     `json:"actions"`
+	Protections []DocumentProtection `json:"protections,omitempty"`
+}
+
+type DocumentProtection struct {
+	State      string `json:"state"`
+	DenyEdit   bool   `json:"deny_edit"`
+	DenyDelete bool   `json:"deny_delete"`
 }
 
 type DocumentAction struct {

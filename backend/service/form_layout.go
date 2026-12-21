@@ -37,7 +37,7 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 	if n := edit.Layout.Numbering; n != nil && !n.Enabled && n.FieldID == 0 {
 		edit.Layout.Numbering = nil
 	}
-	if flow := edit.Layout.Flow; flow != nil && !flow.Enabled && flow.FieldID == 0 && len(flow.Actions) == 0 && flow.Initial == "" {
+	if flow := edit.Layout.Flow; flow != nil && !flow.Enabled && flow.FieldID == 0 && len(flow.Actions) == 0 && len(flow.Protections) == 0 && flow.Initial == "" {
 		edit.Layout.Flow = nil
 	}
 	if err := validateFormLayout(edit, metadata.ProjectTable(table), func(childID int) (metadata.TableMetadata, error) {

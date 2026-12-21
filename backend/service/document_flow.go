@@ -26,7 +26,7 @@ func activeFlow(table model.SysTable) *model.DocumentFlow {
 // Configuration and runtime share validation so deleted or repurposed fields
 // cannot turn a status action into a write to a different business column.
 func validateDocumentFlow(flow *model.DocumentFlow, table metadata.TableMetadata, children map[int]metadata.TableMetadata) (string, error) {
-	if flow == nil || (!flow.Enabled && flow.FieldID == 0 && len(flow.Actions) == 0 && flow.Initial == "") {
+	if flow == nil || (!flow.Enabled && flow.FieldID == 0 && len(flow.Actions) == 0 && len(flow.Protections) == 0 && flow.Initial == "") {
 		return "", nil
 	}
 	f := ruleField(table, flow.FieldID)
@@ -56,6 +56,7 @@ func validateDocumentFlow(flow *model.DocumentFlow, table metadata.TableMetadata
 		return "", myerrors.NewValidationError("请填写有效初始状态并配置 1 至 32 个动作")
 	}
 	names := map[string]bool{}
+	states := map[string]bool{}
 	initialAction := false
 	for _, a := range flow.Actions {
 		if !valid(a.Name, 64) || names[a.Name] || !valid(a.From, limit) || !valid(a.To, limit) || a.From == a.To {
@@ -65,6 +66,7 @@ func validateDocumentFlow(flow *model.DocumentFlow, table metadata.TableMetadata
 			return "", myerrors.NewValidationError(a.Name + "：请核对权限编码和必需明细")
 		}
 		names[a.Name] = true
+		states[a.From], states[a.To] = true, true
 		if len(a.Handlers) > 64 {
 			return "", myerrors.NewValidationError(a.Name + "：办理范围最多 64 项")
 		}
@@ -81,7 +83,26 @@ func validateDocumentFlow(flow *model.DocumentFlow, table metadata.TableMetadata
 	if !initialAction {
 		return "", myerrors.NewValidationError("初始状态至少需要一个可执行动作")
 	}
+	for _, p := range flow.Protections {
+		if !states[p.State] || (!p.DenyEdit && !p.DenyDelete) {
+			return "", myerrors.NewValidationError("请检查状态保护：状态须在流转中存在、不能重复，并至少限制一项操作")
+		}
+		delete(states, p.State)
+	}
 	return f.Code, nil
+}
+
+// Only match the state read under the document row lock, never a submitted value.
+func protectionAt(flow *model.DocumentFlow, value any) model.DocumentProtection {
+	state, ok := value.(string)
+	if flow != nil && ok {
+		for _, p := range flow.Protections {
+			if p.State == state {
+				return p
+			}
+		}
+	}
+	return model.DocumentProtection{}
 }
 
 type documentAction struct {

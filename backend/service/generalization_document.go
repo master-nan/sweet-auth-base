@@ -173,6 +173,9 @@ func (gs *GeneralizationService) saveDocument(ctx context.Context, table model.S
 				}
 				data = map[string]any{status: action.step.To}
 			} else if flow != nil {
+				if protectionAt(flow, original[status]).DenyEdit {
+					return myerrors.NewValidationError("当前状态禁止编辑整单及明细，请刷新后查看单据")
+				}
 				if value, ok := data[status]; ok && value != original[status] {
 					return myerrors.NewValidationError("请在单据详情中使用流转动作修改状态")
 				}

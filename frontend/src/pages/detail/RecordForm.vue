@@ -40,6 +40,9 @@
         <q-icon name="error_outline" color="negative" />
       </template>
       {{ loadError }}
+      <template #action>
+        <q-btn flat color="primary" icon="arrow_back" :label="t('ui.backToList')" @click="goBackToList" />
+      </template>
     </q-banner>
   </base-content>
 </template>
@@ -54,6 +57,7 @@ import { storeToRefs } from 'pinia'
 import { useQuasar } from 'quasar'
 import DocumentDetails from './DocumentDetails.vue'
 import { documentRelations } from './document-lines'
+import { actionBlocked } from './document-flow'
 import { fieldAccess } from '@/utils/field-layout'
 import cloneDeep from 'lodash/cloneDeep'
 import isEqual from 'lodash/isEqual'
@@ -223,6 +227,10 @@ async function loadForm() {
       if (request !== formRequest) return
       revision = res.revision
       const row = res.data
+      if (mode.value === 'edit' && actionBlocked(table.value, row, 'update')) {
+        loadError.value = t('flow.protectedEdit')
+        return
+      }
       originalHeader = mode.value === 'edit' ? cloneDeep(row) : {}
       editData.value = mode.value === 'copy' ? stripRecordIdentity(row) : row
     }
