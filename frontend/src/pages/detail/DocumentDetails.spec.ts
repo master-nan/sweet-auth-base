@@ -103,6 +103,28 @@ beforeEach(() => {
   )
 })
 describe('通用单据明细', () => {
+  it('仅定位已加载的明细，区分空明细、未知页签和读取失败', async () => {
+    mocks.rows.mockResolvedValueOnce({ success: true, data: [{ id: 9, amount: '1.20' }] })
+      .mockResolvedValueOnce({ success: true, data: [] })
+    const wrapper = render(true)
+    expect(wrapper.vm.visibleLines).toBeUndefined()
+    await flushPromises()
+    expect(wrapper.vm.visibleLines?.get(1)?.count).toBe(1)
+    expect(wrapper.vm.visibleLines?.get(2)).toEqual({ tab: '费用明细', count: 0 })
+    wrapper.vm.locate(2)
+    await flushPromises()
+    expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(2)
+    wrapper.vm.locate(99)
+    await flushPromises()
+    expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(2)
+    mocks.rows.mockRejectedValueOnce(new Error('读取失败'))
+    await wrapper.setProps({ masterId: 10 })
+    await flushPromises()
+    expect(wrapper.vm.visibleLines).toBeUndefined()
+    expect(wrapper.vm.failure).toBe('读取失败')
+    wrapper.unmount()
+  })
+
   it('跨页签试算，超额拦截，命中锁定条件后禁止增删改，详情展示同一份摘要', async () => {
     const layout: FormLayout = {
       columns: 2,

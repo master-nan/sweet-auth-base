@@ -29,6 +29,9 @@
     </template>
     <template #actions>
       <document-actions
+        ref="workActions"
+        :lines="details?.visibleLines"
+        @locate="details?.locate($event)"
         :revision="revision"
         v-if="source === 'generalization' && !isAudit && record && table?.form_layout?.flow?.enabled && currentMenu && !loadError"
         :table="table"
@@ -82,6 +85,15 @@
     />
 
     <template v-if="record">
+      <document-readiness
+        v-if="workActions?.choices.length && !loadError && table?.table_code === tableCode"
+        :actions="workActions.choices"
+        :lines="details?.visibleLines"
+        :failed="!!details?.failure"
+        :table-code="tableCode"
+        :record-id="recordId"
+        @locate="details?.locate($event)"
+      />
       <section v-for="group in detailGroups" :key="group.key" class="detail-page-section">
         <div class="detail-page-section__head" :class="{ 'document-master-heading': documentTabs.length || table?.form_layout }">
           <div>
@@ -156,7 +168,9 @@
         </q-list>
       </section>
 
-      <document-details v-if="documentTabs.length" :layout="table?.form_layout" :relations="documentTabs" :table-code="tableCode" :master-id="recordId" :menu-id="resolveDetailMenuId()" readonly />
+      <document-details v-if="documentTabs.length" ref="details" :key="revision"
+        :layout="table?.form_layout" :relations="documentTabs" :table-code="tableCode"
+        :master-id="recordId" :menu-id="resolveDetailMenuId()" readonly />
       <section
         v-if="detailBottomButtons.length"
         class="detail-page-section record-detail-action-panel"
@@ -194,6 +208,7 @@ import DocumentDetails from './DocumentDetails.vue'
 import DocumentHistory from './DocumentHistory.vue'
 import { actionBlocked } from './document-flow'
 import DocumentActions from './DocumentActions.vue'
+import DocumentReadiness from './DocumentReadiness.vue'
 import { documentRelations } from './document-lines'
 import { formSections } from '@/utils/form-layout'
 import { useRoute, useRouter } from 'vue-router'
@@ -289,6 +304,8 @@ const loadError = ref('')
 const record = ref<Record<string, any> | null>(null)
 const table = ref<RuntimeTableMetadata | null>(null)
 const documentTabs = computed(() => documentRelations(table.value?.table_relations))
+const workActions = ref<InstanceType<typeof DocumentActions>>()
+const details = ref<InstanceType<typeof DocumentDetails>>()
 const collapsed = ref(new Set<string>())
 const tableFields = ref<TableField[]>([])
 const relationLookups = ref<Record<string, LookupMap>>({})

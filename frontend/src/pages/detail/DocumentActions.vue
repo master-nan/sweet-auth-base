@@ -13,7 +13,7 @@
     icon="alt_route"
     :label="choices[0]!.name"
     :loading="saving"
-    @click="pending = choices[0]"
+    @click="requestAction(choices[0]!)"
   />
   <q-btn-dropdown
     v-else-if="choices.length > 1"
@@ -25,7 +25,7 @@
     :loading="saving"
   >
     <q-list>
-      <q-item v-for="a in choices" :key="a.name" clickable v-close-popup @click="pending = a">
+      <q-item v-for="a in choices" :key="a.name" clickable v-close-popup @click="requestAction(a)">
         <q-item-section>{{ a.name }}</q-item-section>
         <q-item-section side>{{ a.to }}</q-item-section>
       </q-item>
@@ -89,7 +89,7 @@ import {
   isRevisionConflict,
   type DocumentTask,
 } from '@/api/services/generalization'
-import { availableActions, actionsAt, protectionLabel } from './document-flow'
+import { availableActions, actionsAt, protectionLabel, missingRelation, type DetailLines } from './document-flow'
 
 const props = defineProps<{
   revision: string
@@ -97,8 +97,9 @@ const props = defineProps<{
   record: Record<string, unknown>
   recordId: number
   menu: Menu
+  lines?: DetailLines | undefined
 }>()
-const emit = defineEmits<{ refresh: [] }>()
+const emit = defineEmits<{ refresh: []; locate: [id: number] }>()
 const { t } = useI18n()
 const $q = useQuasar()
 const api = useGeneralizationApi()
@@ -140,6 +141,18 @@ watch(
 const choices = computed(() =>
   availableActions(flow.value, state.value, props.menu.menu_buttons ?? [], assignment.value),
 )
+defineExpose({ choices })
+function locateMissing(action: DocumentAction) {
+  const id = missingRelation(action, props.lines)
+  if (!id) return false
+  pending.value = undefined
+  emit('locate', id)
+  $q.notify({ type: 'warning', message: t('reminder.noLine', { tab: props.lines?.get(id)?.tab }) })
+  return true
+}
+function requestAction(action: DocumentAction) {
+  if (!saving.value && !locateMissing(action)) pending.value = action
+}
 const tab = computed(
   () => props.table.table_relations?.find((r) => r.id === pending.value?.require_id)?.document_tab,
 )
@@ -169,6 +182,7 @@ async function submit() {
     pending.value = undefined
     return
   }
+  if (locateMissing(pending.value)) return
   const { name, from, to } = pending.value
   saving.value = true
   try {

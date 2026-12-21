@@ -323,7 +323,18 @@ async function compareLatest() {
   }))
   return rows.flat()
 }
-defineExpose({ changes, compareLatest, warnings: () => result.value.warnings })
+// Readiness only describes tabs the current user has actually loaded.
+const visibleLines = computed(() => ready.value ? new Map(groups.value.map(({ relation, lines }) =>
+  [relation.id, { tab: relation.document_tab || '', count: lines.length }] as const)) : undefined)
+function locate(id: number) {
+  if (!visibleLines.value?.has(id)) return
+  active.value = id
+  void nextTick(() => {
+    host.value?.querySelector<HTMLElement>('.document-tabs [aria-selected="true"]')?.focus({ preventScroll: true })
+    host.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  })
+}
+defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, visibleLines, locate, failure })
 </script>
 
 <style scoped lang="scss">

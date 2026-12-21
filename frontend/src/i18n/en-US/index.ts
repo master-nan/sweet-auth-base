@@ -269,6 +269,11 @@ export default {
     empty: 'No matching reminders',
   },
   flow: {
+    visibleLines: '{tab} · {count} rows',
+    openTab: 'Go to {tab}',
+    unverified: 'Lines not verified',
+    checking: 'Checking lines',
+    reloadReminders: 'Retry reminders',
     missingHandlers: 'Assign handlers for this reminder',
     missingRequirement: 'Select a required line tab for missing line alerts',
     protection: 'State protection',

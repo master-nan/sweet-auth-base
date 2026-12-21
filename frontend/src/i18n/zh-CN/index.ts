@@ -269,6 +269,11 @@ export default {
     empty: '暂无符合条件的提醒',
   },
   flow: {
+    visibleLines: '{tab} · {count} 行',
+    openTab: '定位到{tab}',
+    unverified: '明细未核实',
+    checking: '正在核对明细',
+    reloadReminders: '重新加载提醒',
     missingHandlers: '开启提醒前，请指定办理范围',
     missingRequirement: '缺明细提醒需要先选择必需明细',
     protection: '状态保护',

@@ -16,6 +16,13 @@ import {
 import { hasButtonActionCapability } from '@/utils/menu-button'
 import { fieldAccess } from '@/utils/field-layout'
 
+export type DetailLines = ReadonlyMap<number, { tab: string; count: number }>
+
+export function missingRelation(action: DocumentAction, lines?: DetailLines) {
+  const id = action.require_id
+  return id && lines?.get(id)?.count === 0 ? id : undefined
+}
+
 export function canTrackState(field: TableField) {
   return (
     field.field_type === SysTableFieldType.VARCHAR &&

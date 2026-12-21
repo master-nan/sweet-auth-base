@@ -3,7 +3,7 @@ import type { DocumentTask } from '@/api/services/generalization'
 import type { MenuButton } from '@/api/services/sys-menu'
 import type { DocumentFlow, TableField } from '@/api/services/sys-table'
 import { SysTableFieldInputType, SysTableFieldType } from '@/types/enum'
-import { actionBlocked, actionsAt, availableActions, canTrackState, flowProblem, flowStates, protectionLabel, setProtection } from './document-flow'
+import { actionBlocked, actionsAt, availableActions, canTrackState, flowProblem, flowStates, missingRelation, protectionLabel, setProtection } from './document-flow'
 
 const dispatch = { name: '确认发车', from: '已创建', to: '已发车', require_id: 8 }
 const settle = { name: '提交结算', from: '已发车', to: '待结算', button_code: 'settle' }
@@ -18,6 +18,16 @@ const edit = { is_button: true, event_action: 'update' } as MenuButton
 const grant = { code: 'settle' } as MenuButton
 
 describe('单据流转', () => {
+  it('只拦截确认无可见明细的对应动作', () => {
+    const lines = new Map([[8, { tab: '货物明细', count: 0 }]])
+    expect(missingRelation(dispatch, undefined)).toBeUndefined()
+    expect(missingRelation(dispatch, new Map())).toBeUndefined()
+    expect(missingRelation(dispatch, lines)).toBe(8)
+    expect(missingRelation(settle, lines)).toBeUndefined()
+    lines.set(8, { tab: '货物明细', count: 2 })
+    expect(missingRelation(dispatch, lines)).toBeUndefined()
+  })
+
   it('开启提醒须有办理人，缺明细提醒须指定必需明细', () => {
     const reminder = { field_id: 0, deadline: true, days: 3, advance: 1, missing: true }
     const handlers = [{ kind: 'role' as const, id: 3, label: '调度' }]
