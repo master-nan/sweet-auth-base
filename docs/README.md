@@ -21,6 +21,7 @@
 - [单据状态保护](user-guide/LowCodeManual.md#35-单据状态保护)：用已结算运单演示整单只读、禁止删除、混合批删及授权退回的边界。
 - [业务提醒](user-guide/LowCodeManual.md#36-业务提醒)：在流转动作上设置日期与必需明细提醒，按办理权限筛选。
 - [个人提醒处理](user-guide/LowCodeManual.md#37-个人提醒处理)：区分通知已读、个人提醒和业务办理，演示如何恢复。
+- [待办检索与排序](user-guide/LowCodeManual.md#38-待办检索与排序)：按单号、标题、记录 ID 检索，跨业务对象按到期或缺明细优先。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"backend/enum"
@@ -11,21 +12,23 @@ import (
 	"backend/repository"
 	"backend/repository/util"
 
-	"gorm.io/gorm/clause"
+	"gorm.io/gorm"
 )
 
 const taskPageSize = 20
 
 type TaskQuery struct {
-	TableCode string `form:"table_code" binding:"max=128"`
-	RecordID  int    `form:"record_id" binding:"min=0"`
-	Page      int    `form:"page,default=1" binding:"min=1,max=1000000"`
-	Via       string `form:"via" binding:"omitempty,oneof=user role department"`
-	CountOnly bool   `form:"count_only"`
-	History   bool   `form:"history"`
-	Reminder  string `form:"reminder" binding:"omitempty,oneof=all upcoming today overdue missing"`
-	Follow    string `form:"follow" binding:"omitempty,oneof=active confirmed later all"`
-	Action    string `form:"action" binding:"max=64"`
+	Search       string `form:"search" binding:"max=128"`
+	MissingFirst bool   `form:"missing_first"`
+	TableCode    string `form:"table_code" binding:"max=128"`
+	RecordID     int    `form:"record_id" binding:"min=0"`
+	Page         int    `form:"page,default=1" binding:"min=1,max=1000000"`
+	Via          string `form:"via" binding:"omitempty,oneof=user role department"`
+	CountOnly    bool   `form:"count_only"`
+	History      bool   `form:"history"`
+	Reminder     string `form:"reminder" binding:"omitempty,oneof=all upcoming today overdue missing"`
+	Follow       string `form:"follow" binding:"omitempty,oneof=active confirmed later all"`
+	Action       string `form:"action" binding:"max=64"`
 }
 
 type TaskAction struct {
@@ -39,6 +42,7 @@ type DocumentTask struct {
 	TableCode string        `json:"table_code"`
 	TableName string        `json:"table_name"`
 	Title     string        `json:"title"`
+	Number    string        `json:"number,omitempty"`
 	Status    string        `json:"status"`
 	Actions   []TaskAction  `json:"actions"`
 }
@@ -50,6 +54,53 @@ type TaskPage struct {
 }
 
 type TaskGrant func(tableCode, button, child string) (bool, error)
+
+type taskResults struct {
+	TaskPage
+	sources []reminderSource
+}
+
+// Searches use exactly the same projection as the list. An explicit #ID
+// bypasses text matching; LIKE wildcards in a reference are literal.
+type taskFields struct{ title, number string }
+
+func (fields taskFields) filter(q *gorm.DB, search string) *gorm.DB {
+	word := strings.TrimSpace(search)
+	if word == "" {
+		return q
+	}
+	var terms []string
+	var args []any
+	if id, err := strconv.Atoi(strings.TrimPrefix(word, "#")); err == nil && id > 0 {
+		if strings.HasPrefix(word, "#") {
+			return q.Where("id = ?", id)
+		}
+		terms = append(terms, "id = ?")
+		args = append(args, id)
+	}
+	pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(word) + "%"
+	for _, code := range []string{fields.title, fields.number} {
+		if code == "" {
+			continue
+		}
+		terms = append(terms, "LOWER("+util.QuoteIdentifier(code)+") LIKE LOWER(?) ESCAPE '!'")
+		args = append(args, pattern)
+	}
+	if len(terms) == 0 {
+		return q.Where("1=0")
+	}
+	return q.Where("("+strings.Join(terms, " OR ")+")", args...)
+}
+
+func (fields taskFields) projection() string {
+	col := func(code string) string {
+		if code == "" {
+			return "''"
+		}
+		return util.QuoteIdentifier(code)
+	}
+	return "id, " + col(fields.title) + " AS title, " + col(fields.number) + " AS number"
+}
 
 // Only explicitly assigned actions create work. Recompute from live rows instead
 // of maintaining copies which drift after reassignment, rollback or deletion.
@@ -74,6 +125,7 @@ func (gs *GeneralizationService) DocumentTasks(ctx context.Context, req TaskQuer
 	if err != nil || len(members) == 0 {
 		return page, err
 	}
+	results := taskResults{TaskPage: page}
 	for _, code := range codes {
 		ok, err := grant(code, "", "")
 		if err != nil {
@@ -89,14 +141,19 @@ func (gs *GeneralizationService) DocumentTasks(ctx context.Context, req TaskQuer
 		if activeFlow(table) == nil {
 			continue
 		}
-		if err = gs.addTableTasks(ctx, table, req, members, grant, &page); err != nil {
+		if err = gs.addTableTasks(ctx, table, req, members, grant, &results); err != nil {
 			return page, err
 		}
 	}
-	return page, nil
+	if len(results.sources) > 0 {
+		if err := gs.readReminderQueue(ctx, req, &results); err != nil {
+			return page, err
+		}
+	}
+	return results.TaskPage, nil
 }
 
-func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.SysTable, req TaskQuery, members repository.DocumentMemberships, grant TaskGrant, page *TaskPage) error {
+func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.SysTable, req TaskQuery, members repository.DocumentMemberships, grant TaskGrant, page *taskResults) error {
 	meta := metadata.ProjectTable(table)
 	flow := activeFlow(table)
 	code, err := validateDocumentFlow(flow, meta, nil)
@@ -151,15 +208,20 @@ func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.
 	if req.RecordID > 0 {
 		query = query.Where("id = ?", req.RecordID)
 	}
-	var title string
+	var fields taskFields
+	numbering := activeNumbering(table)
 	for _, f := range meta.Fields {
 		if f.Code == "gmt_delete" {
 			query = query.Where("gmt_delete IS NULL")
 		}
-		if title == "" && f.ListVisible && f.DetailVisible && f.Code != code && f.StorageType == enum.VarcharFieldType &&
+		if f.ListVisible && f.DetailVisible && f.Code != code && f.StorageType == enum.VarcharFieldType &&
 			f.UIComponent == enum.InputType && (f.Category == "" || f.Category == enum.NormalField) &&
 			f.Relation == nil && ruleField(meta, f.ID).ID != 0 {
-			title = f.Code
+			if numbering != nil && f.ID == numbering.FieldID {
+				fields.number = f.Code
+			} else if fields.title == "" {
+				fields.title = f.Code
+			}
 		}
 	}
 	// Each operation can have a different row filter. Intersect before counting or paging.
@@ -173,8 +235,12 @@ func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.
 			return err
 		}
 	}
+	if fields.title == "" {
+		fields.title, fields.number = fields.number, ""
+	}
+	query = fields.filter(query, req.Search)
 	if req.Reminder != "" {
-		return gs.addReminders(ctx, table, query, code, title, reminders, req, page)
+		return gs.addReminders(ctx, table, query, code, fields, reminders, req, page)
 	}
 	var count int64
 	if err = query.Count(&count).Error; err != nil {
@@ -186,20 +252,16 @@ func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.
 		return nil
 	}
 	var rows []struct {
-		ID            int
-		Status, Title string
+		ID                    int
+		Status, Title, Number string
 	}
-	columns := []clause.Column{{Name: "id"}, {Name: code, Alias: "status"}}
-	if title != "" {
-		columns = append(columns, clause.Column{Name: title, Alias: "title"})
-	}
-	err = query.Clauses(clause.Select{Columns: columns}).
+	err = query.Select(fields.projection() + ", " + util.QuoteIdentifier(code) + " AS status").
 		Order("id DESC").Offset(skip).Limit(taskPageSize - len(page.Items)).Find(&rows).Error
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		page.Items = append(page.Items, DocumentTask{ID: row.ID, TableCode: table.TableCode, TableName: table.TableName, Title: strings.TrimSpace(row.Title), Status: row.Status, Actions: byState[row.Status]})
+		page.Items = append(page.Items, DocumentTask{ID: row.ID, TableCode: table.TableCode, TableName: table.TableName, Title: strings.TrimSpace(row.Title), Number: strings.TrimSpace(row.Number), Status: row.Status, Actions: byState[row.Status]})
 	}
 	return nil
 }

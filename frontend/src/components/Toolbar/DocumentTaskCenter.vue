@@ -32,18 +32,65 @@
         >
         <q-btn flat dense round icon="close" v-close-popup :aria-label="t('ui.close')" />
       </header>
-      <q-tabs
-        :model-value="tab"
-        @update:model-value="switchTab"
-        align="left"
-        dense
-        no-caps
-        active-color="primary"
-      >
-        <q-tab name="tasks" :label="t('tasks.title')" />
-        <q-tab name="reminders" :label="t('reminder.title')" />
-      </q-tabs>
+      <div class="queue-tabs">
+        <q-tabs
+          :model-value="tab"
+          @update:model-value="switchTab"
+          align="left"
+          dense
+          no-caps
+          active-color="primary"
+        >
+          <q-tab name="tasks" :label="t('tasks.title')" />
+          <q-tab name="reminders" :label="t('reminder.title')" />
+        </q-tabs>
+        <q-btn
+          v-if="tab === 'reminders'"
+          no-caps
+          dense
+          flat
+          color="primary"
+          icon="sort"
+          :label="t(missingFirst ? 'tasks.missingFirst' : 'tasks.dueFirst')"
+        >
+          <q-menu anchor="bottom right" self="top right">
+            <q-list dense class="q-py-xs">
+              <q-item
+                v-for="option in [false, true]"
+                :key="String(option)"
+                clickable
+                v-close-popup
+                :active="missingFirst === option"
+                @click="sortReminders(option)"
+              >
+                <q-item-section>{{
+                  t(option ? 'tasks.missingFirst' : 'tasks.dueFirst')
+                }}</q-item-section>
+                <q-item-section side
+                  ><q-icon v-if="missingFirst === option" name="check" color="primary" size="16px"
+                /></q-item-section>
+              </q-item>
+            </q-list>
+          </q-menu>
+        </q-btn>
+      </div>
       <div class="filters">
+        <q-input
+          :key="tab"
+          class="task-search"
+          dense
+          outlined
+          clearable
+          hide-bottom-space
+          :placeholder="t('tasks.search')"
+          :aria-label="t('tasks.search')"
+          maxlength="128"
+          debounce="280"
+          v-model="search"
+          @update:model-value="load(1)"
+        >
+          <template #prepend><q-icon name="search" size="18px" /></template>
+        </q-input>
         <q-select
           v-if="tab === 'reminders'"
           dense
@@ -106,7 +153,13 @@
         </div>
         <div v-else-if="!data?.items.length" class="empty">
           <q-icon name="task_alt" size="38px" />{{
-            t(tab === 'reminders' ? 'reminder.empty' : table || via ? 'tasks.none' : 'tasks.empty')
+            t(
+              tab === 'reminders'
+                ? 'reminder.empty'
+                : table || via || search
+                  ? 'tasks.none'
+                  : 'tasks.empty',
+            )
           }}
         </div>
         <template v-else>
@@ -121,10 +174,15 @@
             class="grid task"
           >
             <div class="name">
-              <strong>{{ task.title || t('tasks.defaultTitle', { id: task.id }) }}</strong>
+              <strong>{{
+                task.number || task.title || t('tasks.defaultTitle', { id: task.id })
+              }}</strong>
+              <div v-if="task.number && task.title && task.title !== task.number">
+                {{ task.title }}
+              </div>
               <small
                 >{{ task.table_name }}
-                <template v-if="task.title"> · #{{ task.id }}</template></small
+                <template v-if="task.title || task.number"> · #{{ task.id }}</template></small
               >
             </div>
             <span class="status">{{ task.status }}</span>
@@ -210,6 +268,8 @@ const error = ref(false)
 const badge = ref(0)
 const data = ref<TaskPage>()
 const page = ref(1)
+const search = ref<string | null>('')
+const missingFirst = ref(false)
 const tab = ref<'tasks' | 'reminders'>('tasks')
 const filter = ref<ReminderFilter>('all')
 const follow = ref<ReminderState | 'all'>('active')
@@ -247,6 +307,8 @@ async function load(next: number) {
   try {
     const result = await getDocumentTasks({
       page: next,
+      ...(search.value?.trim() && { search: search.value.trim() }),
+      ...(tab.value === 'reminders' && missingFirst.value && { missing_first: true }),
       ...(tab.value === 'reminders' && { reminder: filter.value, follow: follow.value }),
       ...(via.value && { via: via.value }),
       ...(table.value && { table_code: table.value }),
@@ -255,7 +317,7 @@ async function load(next: number) {
     data.value = result
     if (!via.value && !table.value) {
       tables.value = result.tables
-      if (tab.value === 'tasks') badge.value = result.total
+      if (tab.value === 'tasks' && !search.value?.trim()) badge.value = result.total
     }
     if (next > 1 && (next - 1) * result.page_size >= result.total) void load(1)
   } catch {
@@ -264,8 +326,14 @@ async function load(next: number) {
     if (token === request) loading.value = false
   }
 }
+function sortReminders(option: boolean) {
+  missingFirst.value = option
+  void load(1)
+}
 function switchTab(next: 'tasks' | 'reminders') {
   tab.value = next
+  missingFirst.value = false
+  search.value = ''
   filter.value = 'all'
   follow.value = 'active'
   tables.value = {}
@@ -346,9 +414,22 @@ small,
 .empty {
   color: var(--app-text-muted);
 }
+.queue-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 18px;
+  border-bottom: 1px solid var(--app-border);
+  flex-wrap: wrap;
+}
 .filters .q-field {
-  width: 200px;
+  flex: 1 1 135px;
+  max-width: 210px;
   min-width: 0;
+}
+.filters .task-search {
+  flex: 2 1 224px;
+  max-width: 340px;
 }
 .results {
   flex: 1;
@@ -419,6 +500,19 @@ footer {
   border-top: 1px solid var(--app-border);
   justify-content: flex-end;
 }
+@media (max-width: 890px) {
+  .filters {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .filters .task-search {
+    flex: 1 0 100%;
+    max-width: none;
+  }
+  .filters .q-select {
+    max-width: none;
+  }
+}
 @media (max-width: 700px) {
   .task-center {
     max-width: 100vw;
@@ -442,11 +536,11 @@ footer {
     padding: 12px 16px;
     gap: 8px;
   }
-  .filters .q-field {
-    flex: 1 1 132px;
+  .filters .q-select {
+    flex: 1 1 40%;
   }
-  .filters {
-    flex-wrap: wrap;
+  .queue-tabs {
+    padding-right: 8px;
   }
 }
 </style>

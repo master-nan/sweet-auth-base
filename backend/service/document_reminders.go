@@ -33,6 +33,13 @@ type reminderAction struct {
 	section DocumentSection
 }
 
+type reminderSource struct {
+	query      *gorm.DB
+	tableID    int
+	code, name string
+	item       reminderAction
+}
+
 func reminderField(a model.DocumentAction, table metadata.TableMetadata) (string, error) {
 	r := a.Reminder
 	invalid := func(s string) (string, error) { return "", myerrors.NewValidationError(a.Name + "：" + s) }
@@ -98,7 +105,7 @@ func (gs *GeneralizationService) visibleLinks(ctx context.Context, section Docum
 
 // One reminder per assigned action. Filter both levels before counting or
 // paging, including for missing lines (invisible lines do not count).
-func (gs *GeneralizationService) addReminders(ctx context.Context, table model.SysTable, base *gorm.DB, status, title string, actions []reminderAction, req TaskQuery, page *TaskPage) error {
+func (gs *GeneralizationService) addReminders(ctx context.Context, table model.SysTable, base *gorm.DB, status string, fields taskFields, actions []reminderAction, req TaskQuery, page *taskResults) error {
 	now := model.Now().In(model.AppLocation())
 	today := now.Format(time.DateOnly)
 	db := gs.permissionRepo.DBWithContext(ctx)
@@ -110,10 +117,6 @@ func (gs *GeneralizationService) addReminders(ctx context.Context, table model.S
 	changed := "''"
 	if utils.HasTableField(table, "gmt_modify") {
 		changed = "COALESCE(CAST(gmt_modify AS text), '')"
-	}
-	name := "''"
-	if title != "" {
-		name = util.QuoteIdentifier(title)
 	}
 	for _, item := range actions {
 		a := item.action
@@ -139,7 +142,7 @@ func (gs *GeneralizationService) addReminders(ctx context.Context, table model.S
 		}
 		dates := reminderDate(db.Dialector.Name(), code, r.Days)
 		projected := base.Session(&gorm.Session{}).Where(map[string]any{status: a.From}).
-			Select("id, "+name+" AS title, "+dates+" AS due_on, "+missing+" AS missing, "+changed+" AS changed", args...)
+			Select(fields.projection()+", "+dates+" AS due_on, "+missing+" AS missing, "+changed+" AS changed", args...)
 		hits := db.Table("(?) AS reminder_rows", projected)
 		switch req.Reminder {
 		case "overdue":
@@ -156,42 +159,66 @@ func (gs *GeneralizationService) addReminders(ctx context.Context, table model.S
 			return myerrors.ErrParamInvalid
 		}
 		hits = withReminderStatus(db, hits, user, table.Id, a, now, end, req.Follow)
-		var count int64
-		if err := hits.Session(&gorm.Session{}).Count(&count).Error; err != nil {
-			return err
+		page.sources = append(page.sources, reminderSource{query: hits, tableID: table.Id, code: table.TableCode, name: table.TableName, item: item})
+	}
+	return nil
+}
+
+// Merge only already-authorized rows. Apply a single stable order before
+// LIMIT, so later actions and other objects can reach page one.
+func (gs *GeneralizationService) readReminderQueue(ctx context.Context, req TaskQuery, page *taskResults) error {
+	db := gs.permissionRepo.DBWithContext(ctx)
+	user, err := generalizationActorID(ctx)
+	if err != nil {
+		return err
+	}
+	parts := make([]string, len(page.sources))
+	args := make([]any, len(parts))
+	for i, s := range page.sources {
+		parts[i] = fmt.Sprintf("SELECT %d AS source_index, items.* FROM (?) AS items", i)
+		args[i] = s.query
+	}
+	queue := db.Table("("+strings.Join(parts, " UNION ALL ")+") AS queue", args...)
+	var count int64
+	if err := queue.Session(&gorm.Session{}).Count(&count).Error; err != nil {
+		return err
+	}
+	page.Total = int(count)
+	offset := (req.Page - 1) * taskPageSize
+	if req.CountOnly || offset >= page.Total {
+		return nil
+	}
+	order := "CASE kind WHEN 'overdue' THEN 0 WHEN 'today' THEN 1 WHEN 'upcoming' THEN 2 ELSE 3 END, CASE WHEN due_on = '' THEN 1 ELSE 0 END, due_on, id DESC, source_index"
+	if req.MissingFirst {
+		order = "missing DESC, " + order
+	}
+	var rows []struct {
+		SourceIndex, ID        int
+		Title, Number, DueOn   string
+		Missing                bool
+		Follow, Kind, Incident string
+		UntilTime, PreviousID  int64
+	}
+	if err := queue.Order(order).Offset(offset).Limit(taskPageSize).Find(&rows).Error; err != nil {
+		return err
+	}
+	for _, row := range rows {
+		source := page.sources[row.SourceIndex]
+		a := source.item.action
+		info := &TaskReminder{DueOn: row.DueOn, Kind: row.Kind, Follow: row.Follow}
+		info.setReceipt(user, source.tableID, row.ID, a.Name, row.Incident, row.PreviousID)
+		if row.Follow == "later" {
+			info.UntilTime = row.UntilTime
 		}
-		skip := max(0, (req.Page-1)*taskPageSize-page.Total)
-		page.Total += int(count)
-		if req.CountOnly || skip >= int(count) || len(page.Items) >= taskPageSize {
-			continue
-		}
-		var rows []struct {
-			ID                     int
-			Title                  string
-			DueOn                  string
-			Missing                bool
-			Follow, Kind, Incident string
-			UntilTime, PreviousID  int64
-		}
-		if err := hits.Order("due_on, id DESC").Offset(skip).Limit(taskPageSize - len(page.Items)).Find(&rows).Error; err != nil {
-			return err
-		}
-		for _, row := range rows {
-			info := &TaskReminder{DueOn: row.DueOn, Kind: row.Kind, Follow: row.Follow}
-			info.setReceipt(user, table.Id, row.ID, a.Name, row.Incident, row.PreviousID)
-			if row.Follow == "later" {
-				info.UntilTime = row.UntilTime
+		if req.History && req.RecordID > 0 && req.Action != "" {
+			if err := info.history(db); err != nil {
+				return err
 			}
-			if req.History && req.RecordID > 0 && req.Action != "" {
-				if err := info.history(db); err != nil {
-					return err
-				}
-			}
-			if row.Missing {
-				info.Missing = item.section.Relation.DocumentTab
-			}
-			page.Items = append(page.Items, DocumentTask{ID: row.ID, TableCode: table.TableCode, TableName: table.TableName, Title: strings.TrimSpace(row.Title), Status: a.From, Actions: []TaskAction{{Name: a.Name, To: a.To, Via: item.via}}, Reminder: info})
 		}
+		if row.Missing {
+			info.Missing = source.item.section.Relation.DocumentTab
+		}
+		page.Items = append(page.Items, DocumentTask{ID: row.ID, TableCode: source.code, TableName: source.name, Title: strings.TrimSpace(row.Title), Number: strings.TrimSpace(row.Number), Status: a.From, Actions: []TaskAction{{Name: a.Name, To: a.To, Via: source.item.via}}, Reminder: info})
 	}
 	return nil
 }

@@ -22,6 +22,7 @@ export interface ReminderEvent {
 }
 
 export interface DocumentTask {
+  number?: string
   reminder?: {
     kind: 'upcoming' | 'today' | 'overdue' | ''
     due_on: string
@@ -47,6 +48,8 @@ export interface TaskPage {
 }
 
 export async function getDocumentTasks(params: {
+  search?: string
+  missing_first?: boolean
   reminder?: ReminderFilter
   follow?: ReminderState | 'all'
   action?: string

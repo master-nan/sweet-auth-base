@@ -176,6 +176,9 @@ export default {
     retry: '提交结果未确认，请先刷新列表核对，避免重复新增。',
   },
   tasks: {
+    search: '单号、标题或记录 ID',
+    missingFirst: '缺明细优先',
+    dueFirst: '到期优先',
     title: '我的待办',
     handlers: '办理范围（满足任一项）',
     user: '指定人员',
