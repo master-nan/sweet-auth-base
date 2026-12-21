@@ -118,6 +118,50 @@ func (gc *GeneralizationController) resolveLowCodeMenuIdByActions(ctx *gin.Conte
 	return 0, myerrors.ErrPermissionDenied
 }
 
+// DocumentTasks only accepts display filters. Identity, menus and row scopes are server derived.
+func (gc *GeneralizationController) DocumentTasks(ctx *gin.Context) {
+	resp := response.NewResponse()
+	ctx.Set("response", resp)
+	var req service.TaskQuery
+	if err := ctx.ShouldBindQuery(&req); err != nil {
+		_ = ctx.Error(myerrors.ErrParamInvalid)
+		return
+	}
+	user := ctx.MustGet("user").(model.SysUser)
+	menus := map[string]int{}
+	page, err := gc.generalizationService.DocumentTasks(ctx.Request.Context(), req, func(code, button, child string) (bool, error) {
+		menu := menus[code]
+		if menu == 0 {
+			id, err := gc.resolveQueryMenuId(ctx, 0, code)
+			if err == myerrors.ErrPermissionDenied {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+			menus[code], menu = id, id
+		}
+		if child != "" {
+			_, err := gc.resolveLowCodeMenuIdByActions(ctx, child, enum.ButtonActionDetail, enum.ButtonActionUpdate)
+			if err == myerrors.ErrPermissionDenied {
+				return false, nil
+			}
+			if err != nil {
+				return false, err
+			}
+		}
+		if button == "" && child != "" {
+			return true, nil
+		}
+		return gc.sysMenuService.CanTransitionDocument(user.Id, menu, button)
+	})
+	if err != nil {
+		_ = ctx.Error(err)
+		return
+	}
+	resp.SetData(page)
+}
+
 func (gc *GeneralizationController) QueryByCode(ctx *gin.Context) {
 	resp := response.NewResponse()
 	ctx.Set("response", resp)

@@ -213,7 +213,10 @@ export function designDiff(review: DesignReview, incoming: DesignPackage, label:
         return [
           [field(flow.field_id), flow.initial, !flow.enabled && label('disabled')].filter(Boolean).join(' · '),
           ...flow.actions.map((a) =>
-            [a.name, a.from + ' → ' + a.to, a.require_id && name(a.require_id), a.button_code].filter(Boolean).join(' · '),
+            [
+              a.name, a.from + ' → ' + a.to, a.require_id && name(a.require_id), a.button_code,
+              ...((a.handlers ?? []).map(h => h.kind + ': ' + h.label + ' (#' + h.id + ')')),
+            ].filter(Boolean).join(' · '),
           ),
         ]
       }

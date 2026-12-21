@@ -14,6 +14,7 @@
 - [配置版本与恢复](user-guide/LowCodeManual.md#28-配置版本与恢复)：自动留档、命名保存、历史对比与整单设计恢复，含 TMS 运单操作截图。
 - [单据操作履历](user-guide/LowCodeManual.md#29-单据操作履历)：在详情中按保存时间查看主表修改、明细新增、修改和删除，核对修改前后的值。
 - [单据流转](user-guide/LowCodeManual.md#30-单据流转)：配置状态和动作，用 TMS 运单试跑发车、结算与退回，检查必需明细、权限和履历。
+- [我的待办](user-guide/LowCodeManual.md#31-我的待办)：给动作指定人员、角色或部门，从顶栏找到应办的单据，按来源筛选并进入详情办理。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

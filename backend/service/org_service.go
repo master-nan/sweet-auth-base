@@ -449,6 +449,7 @@ func (s *OrgService) QueryOrgUnitOptions(
 	}
 
 	queryReq := request.OrgUnitQueryReq{
+		UnitType: req.UnitType,
 		Basic: request.Basic{
 			Page:       req.Page,
 			Num:        req.Num,

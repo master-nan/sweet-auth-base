@@ -39,6 +39,7 @@
     >
       <q-tooltip>{{ t('layout.refresh') }}</q-tooltip>
     </q-btn>
+    <document-task-center />
     <notification-popover />
     <q-btn class="toolbar-actions__avatar-btn" round flat>
       <q-avatar class="toolbar-actions__avatar" color="primary" text-color="white">
@@ -84,6 +85,7 @@ import { useAppStore } from '@/stores/app'
 import LangSelector from '@/components/Toolbar/LangSelector.vue'
 import { useQuasar } from 'quasar'
 import NotificationPopover from '@/components/Notification/NotificationPopover.vue'
+import DocumentTaskCenter from '@/components/Toolbar/DocumentTaskCenter.vue'
 
 const $q = useQuasar()
 const emit = defineEmits<{ 'open-settings': [] }>()

@@ -151,6 +151,8 @@
           <template #prepend><q-icon name="verified_user" size="18px" /></template>
           <q-tooltip>{{ t('flow.permissionTip') }}</q-tooltip>
         </q-select>
+        <strong class="sub">{{ t('tasks.handlers') }}</strong>
+        <handler-picker :key="index" :handlers="selected.handlers ?? []" @change="edit({ handlers: $event })" />
       </template>
       <div class="empty" v-else><q-icon name="alt_route" size="34px" />{{ t('flow.empty') }}</div>
     </main>
@@ -177,6 +179,12 @@
         {{ t(flow.enabled ? 'flow.end' : 'flow.offline') }}
       </div>
       <template v-else>
+        <q-checkbox
+          v-if="available.some((a) => a.handlers?.length)"
+          v-model="assigned"
+          :label="t('tasks.matched')"
+          dense
+        />
         <q-checkbox
           v-if="available.some((a) => a.button_code)"
           v-model="permission"
@@ -232,6 +240,7 @@ import type {
 import { actionsAt, canTrackState, flowProblem } from '@/pages/detail/document-flow'
 import { findMenuByTableCode } from '@/utils/menu-context'
 import { useUserStore } from '@/stores/user'
+import HandlerPicker from './HandlerPicker.vue'
 
 const props = defineProps<{
   table: RuntimeTableMetadata
@@ -272,6 +281,7 @@ const grants = computed(() => {
 const state = ref('')
 const present = ref<number[]>([])
 const permission = ref(true)
+const assigned = ref(true)
 const states = computed(() =>
   Array.from(
     new Set(
@@ -293,6 +303,7 @@ function locks(to: string) {
     .join(' / ')
 }
 function blocked(a: DocumentAction) {
+  if (a.handlers?.length && !assigned.value) return 'notAssigned'
   if (a.button_code && !permission.value) return 'denied'
   if (a.require_id && !present.value.includes(a.require_id)) return 'blocked'
   return ''
@@ -301,6 +312,7 @@ function reset() {
   state.value = flow.value.initial
   present.value = props.tabs.map((tab) => tab.id)
   permission.value = true
+  assigned.value = true
 }
 watch(() => flow.value.initial, reset, { immediate: true })
 watch(

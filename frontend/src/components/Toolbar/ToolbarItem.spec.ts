@@ -12,6 +12,9 @@ vi.mock('@/components/Toolbar/LangSelector.vue', () => ({ default: { template: '
 vi.mock('@/components/Notification/NotificationPopover.vue', () => ({
   default: { name: 'NotificationPopover', template: '<div data-notification-popover />' },
 }))
+vi.mock('@/components/Toolbar/DocumentTaskCenter.vue', () => ({
+  default: { name: 'DocumentTaskCenter', template: '<div data-document-tasks />' },
+}))
 vi.mock('quasar', () => ({
   useQuasar: () => ({
     fullscreen: { isActive: false, toggle: vi.fn() },
@@ -47,5 +50,6 @@ describe('ToolbarItem settings entry', () => {
       global: { stubs: { QBtn: QBtnStub } },
     })
     expect(wrapper.findComponent({ name: 'NotificationPopover' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'DocumentTaskCenter' }).exists()).toBe(true)
   })
 })

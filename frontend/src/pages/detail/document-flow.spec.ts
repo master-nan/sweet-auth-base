@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { DocumentTask } from '@/api/services/generalization'
 import type { MenuButton } from '@/api/services/sys-menu'
 import type { DocumentFlow, TableField } from '@/api/services/sys-table'
 import { SysTableFieldInputType, SysTableFieldType } from '@/types/enum'
@@ -17,6 +18,22 @@ const edit = { is_button: true, event_action: 'update' } as MenuButton
 const grant = { code: 'settle' } as MenuButton
 
 describe('单据流转', () => {
+  it('分派动作须命中服务端返回的当前状态、动作名和目标，不能代替菜单授权', () => {
+    const assigned: DocumentFlow = {
+      ...flow,
+      actions: [{ ...dispatch, handlers: [{ kind: 'role', id: 2, label: '调度' }] }],
+    }
+    const task: DocumentTask = {
+      table_code: 'waybill', table_name: '运单', id: 42, title: 'T42', status: '已创建',
+      actions: [{ name: '确认发车', to: '已发车', via: 'role' }],
+    }
+    const options = (item?: DocumentTask) => availableActions(assigned, '已创建', [edit, detail], item)
+    expect(options()).toEqual([])
+    expect(options({ ...task, status: '已发车' })).toEqual([])
+    expect(options({ ...task, actions: [{ name: '确认发车', to: '待结算', via: 'role' }] })).toEqual([])
+    expect(availableActions(assigned, '已创建', [detail], task)).toEqual([])
+    expect(options(task)).toEqual(assigned.actions)
+  })
   it('按当前状态筛选，关闭、未知状态和终态不提供操作', () => {
     expect(actionsAt(flow, '已创建')).toEqual([dispatch])
     expect(actionsAt(flow, '已发车')).toEqual([settle])

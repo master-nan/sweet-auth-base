@@ -567,6 +567,7 @@ func adminRoutesFromSource(t *testing.T) map[auditedRoute]struct{} {
 
 func strictCoverageException(route auditedRoute) bool {
 	exceptions := map[auditedRoute]struct{}{
+		{path: "/admin/runtime/document-tasks", method: "GET"}:                    {},
 		{path: "/admin/logout", method: "POST"}:                                   {},
 		{path: "/admin/user/me", method: "GET"}:                                   {},
 		{path: "/admin/menu/my", method: "GET"}:                                   {},

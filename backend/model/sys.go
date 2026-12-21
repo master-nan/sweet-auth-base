@@ -166,11 +166,19 @@ type DocumentFlow struct {
 }
 
 type DocumentAction struct {
-	Name       string `json:"name"`
-	From       string `json:"from"`
-	To         string `json:"to"`
-	RequireID  int    `json:"require_id,omitempty"`
-	ButtonCode string `json:"button_code,omitempty"`
+	Handlers   []DocumentHandler `json:"handlers,omitempty"`
+	Name       string            `json:"name"`
+	From       string            `json:"from"`
+	To         string            `json:"to"`
+	RequireID  int               `json:"require_id,omitempty"`
+	ButtonCode string            `json:"button_code,omitempty"`
+}
+
+// IDs are local to each directory. A label is kept for version comparison and transfer checks.
+type DocumentHandler struct {
+	Kind  string `json:"kind"`
+	ID    int    `json:"id"`
+	Label string `json:"label"`
 }
 
 // ListView uses field codes scoped to this table, never display labels or SQL.

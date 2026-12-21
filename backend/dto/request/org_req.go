@@ -70,8 +70,9 @@ type OrgUnitDetailReq struct {
 // StructureId 通过 org_structure_node 限制候选项。
 type OrgUnitOptionsReq struct {
 	OrgSelectorOptionsReq
-	LegalEntityId *int `form:"legal_entity_id" json:"legal_entity_id" binding:"omitempty,gt=0"`
-	StructureId   *int `form:"structure_id" json:"structure_id" binding:"omitempty,gt=0"`
+	UnitType      string `form:"unit_type" json:"unit_type" binding:"omitempty,oneof=business_unit region center department team project_group"`
+	LegalEntityId *int   `form:"legal_entity_id" json:"legal_entity_id" binding:"omitempty,gt=0"`
+	StructureId   *int   `form:"structure_id" json:"structure_id" binding:"omitempty,gt=0"`
 }
 
 // OrgStructureQueryReq 定义法人架构和管理架构的 Repository 安全查询字段。

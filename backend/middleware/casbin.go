@@ -158,6 +158,8 @@ func allowAuthenticatedIdentityRoute(obj, act string) bool {
 // 看不到当前访问的是哪张发布表，所以表归属、菜单授权、按钮动作和数据权限必须在控制器中继续校验。
 func allowControllerScopedPermissionRoute(obj, act string) bool {
 	switch obj {
+	case "/admin/runtime/document-tasks":
+		return act == "GET"
 	case "/admin/report/query":
 		return act == "POST"
 	case "/admin/report/:id":

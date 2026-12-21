@@ -12,6 +12,7 @@ export interface OrganizationSelectorOption {
 }
 
 export interface OrganizationOptionsRequest {
+  unit_type?: 'department'
   page: number
   num: number
   keyword?: string

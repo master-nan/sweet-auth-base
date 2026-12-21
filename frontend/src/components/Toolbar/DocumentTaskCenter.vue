@@ -1,0 +1,337 @@
+<template>
+  <q-btn
+    class="toolbar-actions__btn"
+    round
+    dense
+    flat
+    icon="assignment_turned_in"
+    :aria-label="t('tasks.title')"
+    @click="openCenter"
+  >
+    <q-tooltip>{{ t('tasks.title') }}</q-tooltip>
+    <q-badge floating v-if="badge" color="primary">{{ badge > 99 ? '99+' : badge }}</q-badge>
+  </q-btn>
+  <q-dialog v-model="open" :maximized="$q.screen.lt.sm">
+    <q-card class="task-center">
+      <header>
+        <q-icon name="assignment_turned_in" color="primary" size="22px" />
+        <strong>{{ t('tasks.title') }}</strong>
+        <span v-if="data">{{ t('tasks.total', { count: data.total }) }}</span>
+        <q-space />
+        <q-btn
+          flat
+          dense
+          round
+          icon="refresh"
+          :disable="loading"
+          :aria-label="t('tasks.refresh')"
+          @click="load(page)"
+          ><q-tooltip>{{ t('tasks.refresh') }}</q-tooltip></q-btn
+        >
+        <q-btn flat dense round icon="close" v-close-popup :aria-label="t('ui.close')" />
+      </header>
+      <div class="filters">
+        <q-select
+          dense
+          outlined
+          hide-bottom-space
+          emit-value
+          map-options
+          :options="tableOptions"
+          v-model="table"
+          @update:model-value="load(1)"
+          :aria-label="t('tasks.table')"
+        />
+        <q-select
+          dense
+          outlined
+          hide-bottom-space
+          emit-value
+          map-options
+          :options="sources"
+          v-model="via"
+          @update:model-value="load(1)"
+          :aria-label="t('tasks.via')"
+        />
+      </div>
+      <div class="results">
+        <q-linear-progress indeterminate v-if="loading" />
+        <div v-else-if="error" class="empty" role="alert">
+          <q-icon name="cloud_off" size="32px" />{{ t('tasks.failed') }}
+          <q-btn
+            outline
+            no-caps
+            color="primary"
+            icon="refresh"
+            :label="t('tasks.retry')"
+            @click="load(page)"
+          />
+        </div>
+        <div v-else-if="!data?.items.length" class="empty">
+          <q-icon name="task_alt" size="38px" />{{ t(table || via ? 'tasks.none' : 'tasks.empty') }}
+        </div>
+        <template v-else>
+          <div class="grid labels">
+            <span v-for="label in ['record', 'status', 'action', 'via']" :key="label">{{
+              t('tasks.' + label)
+            }}</span>
+          </div>
+          <div v-for="task in data.items" :key="task.table_code + ':' + task.id" class="grid task">
+            <div class="name">
+              <strong>{{ task.title || t('tasks.defaultTitle', { id: task.id }) }}</strong>
+              <small
+                >{{ task.table_name }}
+                <template v-if="task.title"> · #{{ task.id }}</template></small
+              >
+            </div>
+            <span class="status">{{ task.status }}</span>
+            <div class="actions">
+              <div v-for="action in task.actions" :key="action.name">
+                {{ action.name }} <q-icon name="arrow_forward" size="14px" />
+                <span>{{ action.to }}</span>
+              </div>
+            </div>
+            <div class="via">
+              <div v-for="kind in new Set(task.actions.map((a) => a.via))" :key="kind">
+                <q-icon :name="icons[kind]" size="16px" /> {{ t('tasks.' + kind) }}
+              </div>
+            </div>
+            <q-btn
+              flat
+              dense
+              no-caps
+              color="primary"
+              :label="t('tasks.open')"
+              icon-right="chevron_right"
+              @click="visit(task)"
+            />
+          </div>
+        </template>
+      </div>
+      <footer v-if="data && data.total > data.page_size">
+        <q-pagination
+          :model-value="page"
+          @update:model-value="load"
+          :max="Math.ceil(data.total / data.page_size)"
+          :max-pages="5"
+          direction-links
+          :disable="loading"
+        />
+      </footer>
+    </q-card>
+  </q-dialog>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useQuasar } from 'quasar'
+import { useI18n } from 'vue-i18n'
+import {
+  getDocumentTasks,
+  taskRevision,
+  type DocumentTask,
+  type TaskPage,
+} from '@/api/services/generalization'
+import type { HandlerKind } from '@/api/services/sys-table'
+
+const { t } = useI18n()
+const router = useRouter()
+const $q = useQuasar()
+const open = ref(false)
+const loading = ref(false)
+const error = ref(false)
+const badge = ref(0)
+const data = ref<TaskPage>()
+const page = ref(1)
+const via = ref<HandlerKind | ''>('')
+const table = ref('')
+const tables = ref<Record<string, string>>({})
+const icons = { user: 'person_outline', role: 'badge', department: 'account_tree' }
+const sources = computed(() => [
+  { label: t('tasks.all'), value: '' },
+  ...Object.keys(icons).map((value) => ({ label: t('tasks.' + value), value })),
+])
+const tableOptions = computed(() => [
+  { label: t('tasks.tables'), value: '' },
+  ...Object.entries(tables.value).map(([value, label]) => ({ value, label })),
+])
+let request = 0
+async function load(next: number) {
+  const token = ++request
+  page.value = next
+  loading.value = true
+  error.value = false
+  try {
+    const result = await getDocumentTasks({
+      page: next,
+      ...(via.value && { via: via.value }),
+      ...(table.value && { table_code: table.value }),
+    })
+    if (token !== request) return
+    data.value = result
+    if (!via.value && !table.value) {
+      tables.value = result.tables
+      badge.value = result.total
+    }
+    if (next > 1 && (next - 1) * result.page_size >= result.total) void load(1)
+  } catch {
+    if (token === request) error.value = true
+  } finally {
+    if (token === request) loading.value = false
+  }
+}
+function openCenter() {
+  table.value = ''
+  via.value = ''
+  open.value = true
+  void load(1)
+}
+function visit(task: DocumentTask) {
+  open.value = false
+  void router.push({
+    name: 'record_detail',
+    params: { source: 'generalization', table_code: task.table_code, id: task.id },
+  })
+}
+watch(
+  taskRevision,
+  async (_, __, cleanup) => {
+    let current = true
+    cleanup(() => {
+      current = false
+    })
+    if (open.value) {
+      void load(page.value)
+      return
+    }
+    const token = request
+    try {
+      const result = await getDocumentTasks({ count_only: true })
+      if (current && token === request) badge.value = result.total
+    } catch {
+      if (current && token === request) badge.value = 0
+    }
+  },
+  { immediate: true },
+)
+</script>
+
+<style scoped lang="scss">
+.task-center {
+  display: flex;
+  flex-direction: column;
+  width: min(910px, 94vw);
+  max-width: 94vw;
+  height: min(650px, 86vh);
+  color: var(--app-text-strong);
+  overflow: hidden;
+}
+header,
+footer,
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 22px;
+}
+header,
+footer,
+.grid {
+  border-bottom: 1px solid var(--app-border);
+}
+header strong {
+  font-size: 17px;
+}
+header span,
+.labels,
+.actions span,
+.via,
+small,
+.empty {
+  color: var(--app-text-muted);
+}
+.filters .q-field {
+  width: 200px;
+  min-width: 0;
+}
+.results {
+  flex: 1;
+  overflow: auto;
+}
+.grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 0.8fr) minmax(0, 1.65fr) minmax(0, 0.9fr) 88px;
+  align-items: center;
+  padding: 14px 22px;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+.labels {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--app-surface-muted);
+  font-size: 13px;
+  padding-block: 9px;
+}
+.name small {
+  display: block;
+  font-size: 12px;
+}
+.status {
+  justify-self: start;
+  background: var(--app-primary-soft);
+  color: var(--q-primary);
+  padding: 1px 8px;
+  font-size: 13px;
+  border-radius: 4px;
+}
+.via {
+  font-size: 13px;
+}
+.task:hover {
+  background: var(--app-surface-muted);
+}
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 240px;
+  height: 100%;
+}
+footer {
+  border-top: 1px solid var(--app-border);
+  justify-content: flex-end;
+}
+@media (max-width: 700px) {
+  .task-center {
+    max-width: 100vw;
+  }
+  .labels {
+    display: none;
+  }
+  .task {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px 12px;
+    padding: 12px 16px;
+  }
+  .status {
+    justify-self: end;
+  }
+  .actions {
+    grid-column: 1/-1;
+  }
+  .filters,
+  header {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+  .filters .q-field {
+    flex: 1;
+  }
+}
+</style>

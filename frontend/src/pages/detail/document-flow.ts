@@ -1,5 +1,6 @@
 import type { DocumentAction, DocumentFlow, TableField } from '@/api/services/sys-table'
 import type { MenuButton } from '@/api/services/sys-menu'
+import type { DocumentTask } from '@/api/services/generalization'
 import { SysTableFieldCategory, SysTableFieldInputType, SysTableFieldType } from '@/types/enum'
 import { hasButtonActionCapability } from '@/utils/menu-button'
 import { fieldAccess } from '@/utils/field-layout'
@@ -27,6 +28,7 @@ export function availableActions(
   flow: DocumentFlow | undefined,
   state: unknown,
   buttons: MenuButton[],
+  task?: DocumentTask,
 ) {
   if (
     !hasButtonActionCapability(buttons, 'detail') ||
@@ -35,8 +37,11 @@ export function availableActions(
     return []
   return actionsAt(flow, state).filter(
     (a) =>
-      !a.button_code ||
-      buttons.some((b) => b.code === a.button_code && b.state !== false && !b.is_disabled),
+      (!a.handlers?.length ||
+        (task && task.status === state &&
+          task.actions.some((step) => step.name === a.name && step.to === a.to))) &&
+      (!a.button_code ||
+        buttons.some((b) => b.code === a.button_code && b.state !== false && !b.is_disabled)),
   )
 }
 

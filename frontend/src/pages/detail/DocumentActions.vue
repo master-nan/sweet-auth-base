@@ -1,4 +1,7 @@
 <template>
+  <q-btn v-if="failed" flat dense no-caps icon="refresh" :label="t('tasks.retry')" @click="retry++">
+    <q-tooltip>{{ t('tasks.noAccess') }}</q-tooltip>
+  </q-btn>
   <q-btn
     v-if="choices.length === 1"
     no-caps
@@ -74,8 +77,12 @@ import { useI18n } from 'vue-i18n'
 import { useQuasar } from 'quasar'
 import type { Menu } from '@/api/services/sys-menu'
 import type { DocumentAction, RuntimeTableMetadata } from '@/api/services/sys-table'
-import { useGeneralizationApi } from '@/api/services/generalization'
-import { availableActions } from './document-flow'
+import {
+  getDocumentTasks,
+  useGeneralizationApi,
+  type DocumentTask,
+} from '@/api/services/generalization'
+import { availableActions, actionsAt } from './document-flow'
 
 const props = defineProps<{
   table: RuntimeTableMetadata
@@ -91,12 +98,37 @@ const pending = shallowRef<DocumentAction>()
 const saving = ref(false)
 const flow = computed(() => props.table.form_layout?.flow)
 const status = computed(() => props.table.table_fields.find((f) => f.id === flow.value?.field_id))
+const state = computed(() => status.value && props.record[status.value.field_code])
+const assignment = shallowRef<DocumentTask>()
+const failed = ref(false)
+const retry = ref(0)
+watch(
+  [state, flow, () => props.recordId, () => props.record, retry],
+  async (_, __, cleanup) => {
+    assignment.value = undefined
+    failed.value = false
+    if (!actionsAt(flow.value, state.value).some((a) => a.handlers?.length)) return
+    let current = true
+    cleanup(() => {
+      current = false
+    })
+    try {
+      const page = await getDocumentTasks({
+        table_code: props.table.table_code,
+        record_id: props.recordId,
+      })
+      if (current)
+        assignment.value = page.items.find(
+          (item) => item.id === props.recordId && item.table_code === props.table.table_code,
+        )
+    } catch {
+      if (current) failed.value = true
+    }
+  },
+  { immediate: true },
+)
 const choices = computed(() =>
-  availableActions(
-    flow.value,
-    status.value && props.record[status.value.field_code],
-    props.menu.menu_buttons ?? [],
-  ),
+  availableActions(flow.value, state.value, props.menu.menu_buttons ?? [], assignment.value),
 )
 const tab = computed(
   () => props.table.table_relations?.find((r) => r.id === pending.value?.require_id)?.document_tab,

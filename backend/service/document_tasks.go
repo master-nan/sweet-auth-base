@@ -1,0 +1,189 @@
+package service
+
+import (
+	"context"
+	"strings"
+
+	"backend/enum"
+	myerrors "backend/internal/errors"
+	"backend/internal/metadata"
+	"backend/model"
+	"backend/repository"
+	"backend/repository/util"
+
+	"gorm.io/gorm/clause"
+)
+
+const taskPageSize = 20
+
+type TaskQuery struct {
+	TableCode string `form:"table_code" binding:"max=128"`
+	RecordID  int    `form:"record_id" binding:"min=0"`
+	Page      int    `form:"page,default=1" binding:"min=1,max=1000000"`
+	Via       string `form:"via" binding:"omitempty,oneof=user role department"`
+	CountOnly bool   `form:"count_only"`
+}
+
+type TaskAction struct {
+	Name string `json:"name"`
+	To   string `json:"to"`
+	Via  string `json:"via"`
+}
+type DocumentTask struct {
+	ID        int          `json:"id"`
+	TableCode string       `json:"table_code"`
+	TableName string       `json:"table_name"`
+	Title     string       `json:"title"`
+	Status    string       `json:"status"`
+	Actions   []TaskAction `json:"actions"`
+}
+type TaskPage struct {
+	Items    []DocumentTask    `json:"items"`
+	Tables   map[string]string `json:"tables"`
+	Total    int               `json:"total"`
+	PageSize int               `json:"page_size"`
+}
+
+type TaskGrant func(tableCode, button, child string) (bool, error)
+
+// Only explicitly assigned actions create work. Recompute from live rows instead
+// of maintaining copies which drift after reassignment, rollback or deletion.
+func (gs *GeneralizationService) DocumentTasks(ctx context.Context, req TaskQuery, grant TaskGrant) (TaskPage, error) {
+	page := TaskPage{Items: []DocumentTask{}, Tables: map[string]string{}, PageSize: taskPageSize}
+	if req.RecordID > 0 && req.TableCode == "" || req.Page < 1 || grant == nil {
+		return page, myerrors.ErrParamInvalid
+	}
+	if gs.permissionRepo == nil {
+		return page, myerrors.ErrDataPermissionRuntimeFailed
+	}
+	q := gs.permissionRepo.DBWithContext(ctx).Model(&model.SysTable{}).
+		Where("state = ? AND form_layout LIKE ?", true, `%"handlers"%`)
+	if req.TableCode != "" {
+		q = q.Where("table_code = ?", req.TableCode)
+	}
+	var codes []string
+	if err := q.Order("table_code").Pluck("table_code", &codes).Error; err != nil || len(codes) == 0 {
+		return page, err
+	}
+	members, err := gs.documentMemberships(ctx)
+	if err != nil || len(members) == 0 {
+		return page, err
+	}
+	for _, code := range codes {
+		ok, err := grant(code, "", "")
+		if err != nil {
+			return page, err
+		}
+		if !ok {
+			continue
+		}
+		table, err := gs.ResolveRuntimeTable(ctx, code)
+		if err != nil {
+			return page, err
+		}
+		if activeFlow(table) == nil {
+			continue
+		}
+		if err = gs.addTableTasks(ctx, table, req, members, grant, &page); err != nil {
+			return page, err
+		}
+	}
+	return page, nil
+}
+
+func (gs *GeneralizationService) addTableTasks(ctx context.Context, table model.SysTable, req TaskQuery, members repository.DocumentMemberships, grant TaskGrant, page *TaskPage) error {
+	meta := metadata.ProjectTable(table)
+	flow := activeFlow(table)
+	code, err := validateDocumentFlow(flow, meta, nil)
+	if err != nil {
+		return err
+	}
+	byState := map[string][]TaskAction{}
+	states := []string{}
+	if req.Via != "" {
+		members = repository.DocumentMemberships{req.Via: members[req.Via]}
+	}
+	for _, action := range flow.Actions {
+		via := handlerMatch(action, members)
+		if via == "" {
+			continue
+		}
+		child := ""
+		if action.RequireID != 0 {
+			section, err := gs.ResolveDocumentSection(ctx, table, action.RequireID)
+			if err != nil {
+				return err
+			}
+			child = section.Table.TableCode
+		}
+		if child != "" || action.ButtonCode != "" {
+			ok, err := grant(table.TableCode, action.ButtonCode, child)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+		}
+		if len(byState[action.From]) == 0 {
+			states = append(states, action.From)
+		}
+		byState[action.From] = append(byState[action.From], TaskAction{Name: action.Name, To: action.To, Via: via})
+	}
+	if len(states) == 0 {
+		return nil
+	}
+	page.Tables[table.TableCode] = table.TableName
+	query := gs.permissionRepo.DBWithContext(ctx).Table(table.TableCode).Where(map[string]any{code: states})
+	if req.RecordID > 0 {
+		query = query.Where("id = ?", req.RecordID)
+	}
+	var title string
+	for _, f := range meta.Fields {
+		if f.Code == "gmt_delete" {
+			query = query.Where("gmt_delete IS NULL")
+		}
+		if title == "" && f.ListVisible && f.DetailVisible && f.Code != code && f.StorageType == enum.VarcharFieldType &&
+			f.UIComponent == enum.InputType && (f.Category == "" || f.Category == enum.NormalField) &&
+			f.Relation == nil && ruleField(meta, f.ID).ID != 0 {
+			title = f.Code
+		}
+	}
+	// Each operation can have a different row filter. Intersect before counting or paging.
+	for _, op := range []string{model.DataPermissionOperationQuery, model.DataPermissionOperationDetail, model.DataPermissionOperationUpdate} {
+		scope, err := gs.ResolveDataPermission(ctx, table, op)
+		if err != nil {
+			return err
+		}
+		query, err = util.ApplyGeneralizationPermission(query, scope, table)
+		if err != nil {
+			return err
+		}
+	}
+	var count int64
+	if err = query.Count(&count).Error; err != nil {
+		return err
+	}
+	skip := max(0, (req.Page-1)*taskPageSize-page.Total)
+	page.Total += int(count)
+	if req.CountOnly || skip >= int(count) || len(page.Items) >= taskPageSize {
+		return nil
+	}
+	var rows []struct {
+		ID            int
+		Status, Title string
+	}
+	columns := []clause.Column{{Name: "id"}, {Name: code, Alias: "status"}}
+	if title != "" {
+		columns = append(columns, clause.Column{Name: title, Alias: "title"})
+	}
+	err = query.Clauses(clause.Select{Columns: columns}).
+		Order("id DESC").Offset(skip).Limit(taskPageSize - len(page.Items)).Find(&rows).Error
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		page.Items = append(page.Items, DocumentTask{ID: row.ID, TableCode: table.TableCode, TableName: table.TableName, Title: strings.TrimSpace(row.Title), Status: row.Status, Actions: byState[row.Status]})
+	}
+	return nil
+}

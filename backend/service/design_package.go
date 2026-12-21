@@ -480,6 +480,9 @@ func (s *SysTableService) ImportDesign(ctx context.Context, id int, transfer req
 		if err = d.validate(layout); err != nil {
 			return err
 		}
+		if err = validateHandlerReferences(tx, layout); err != nil {
+			return err
+		}
 		review.Changes = append(plan.areas, designChanges(review.Backup, pkg)...)
 		review.Labels = map[string]string{}
 		addLabels := func(table metadata.TableMetadata, fields []designField) {

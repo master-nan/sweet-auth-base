@@ -7,9 +7,13 @@ import (
 
 	"backend/dto/request"
 	"backend/enum"
+	"backend/internal/audit"
 	myerrors "backend/internal/errors"
 	"backend/internal/metadata"
 	"backend/model"
+	"backend/repository"
+
+	"gorm.io/gorm"
 )
 
 func activeFlow(table model.SysTable) *model.DocumentFlow {
@@ -61,6 +65,17 @@ func validateDocumentFlow(flow *model.DocumentFlow, table metadata.TableMetadata
 			return "", myerrors.NewValidationError(a.Name + "：请核对权限编码和必需明细")
 		}
 		names[a.Name] = true
+		if len(a.Handlers) > 64 {
+			return "", myerrors.NewValidationError(a.Name + "：办理范围最多 64 项")
+		}
+		seen := repository.DocumentMemberships{"user": {}, "role": {}, "department": {}}
+		for _, h := range a.Handlers {
+			group := seen[h.Kind]
+			if group == nil || h.ID <= 0 || !valid(h.Label, 255) || group[h.ID] {
+				return "", myerrors.NewValidationError(a.Name + "：办理范围无效或重复")
+			}
+			group[h.ID] = true
+		}
 		initialAction = initialAction || a.From == flow.Initial
 	}
 	if !initialAction {
@@ -107,6 +122,15 @@ func (gs *GeneralizationService) TransitionDocument(ctx context.Context, table m
 }
 
 func (gs *GeneralizationService) checkDocumentAction(ctx context.Context, action *documentAction, original map[string]any, code string) error {
+	if len(action.step.Handlers) > 0 {
+		memberships, err := gs.documentMemberships(ctx)
+		if err != nil {
+			return err
+		}
+		if handlerMatch(action.step, memberships) == "" {
+			return myerrors.ErrPermissionDenied
+		}
+	}
 	if original[code] != action.step.From {
 		return myerrors.NewValidationError("单据状态已变化，请刷新后再操作")
 	}
@@ -117,6 +141,69 @@ func (gs *GeneralizationService) checkDocumentAction(ctx context.Context, action
 		}
 		if len(rows) == 0 {
 			return myerrors.NewValidationError(action.step.Name + "：至少需要一行可见的" + action.required.Relation.DocumentTab)
+		}
+	}
+	return nil
+}
+
+func (gs *GeneralizationService) documentMemberships(ctx context.Context) (repository.DocumentMemberships, error) {
+	subject, ok := audit.GetAuditSubject(ctx)
+	repo, supports := gs.generalizationRepo.(repository.DocumentRepository)
+	if !ok || !supports {
+		return nil, myerrors.ErrPermissionDenied
+	}
+	return repo.DocumentMemberships(ctx, subject.UserID)
+}
+
+func handlerMatch(step model.DocumentAction, memberships repository.DocumentMemberships) string {
+	for _, h := range step.Handlers {
+		if memberships[h.Kind][h.ID] {
+			return h.Kind
+		}
+	}
+	return ""
+}
+
+// Import must never silently bind an ID to a differently named recipient.
+func validateHandlerReferences(db *gorm.DB, layout *model.FormLayout) error {
+	if layout == nil || layout.Flow == nil || !layout.Flow.Enabled {
+		return nil
+	}
+	groups := map[string][]model.DocumentHandler{}
+	for _, step := range layout.Flow.Actions {
+		for _, h := range step.Handlers {
+			groups[h.Kind] = append(groups[h.Kind], h)
+		}
+	}
+	for kind, group := range groups {
+		var ids []int
+		for _, h := range group {
+			ids = append(ids, h.ID)
+		}
+		q := db.Where("id IN ? AND state = ?", ids, true)
+		switch kind {
+		case "user":
+			q = q.Model(&model.SysUser{}).Select("id,user_name AS label")
+		case "role":
+			q = q.Model(&model.SysRole{}).Select("id,name AS label")
+		case "department":
+			q = q.Model(&model.OrgUnit{}).Select("id,name AS label").
+				Where("unit_type = ? AND status = ? AND source_deleted = ?", "department", "enabled", false)
+		default:
+			return myerrors.ErrParamInvalid
+		}
+		var rows []model.DocumentHandler
+		if err := q.Find(&rows).Error; err != nil {
+			return err
+		}
+		names := map[int]string{}
+		for _, row := range rows {
+			names[row.ID] = row.Label
+		}
+		for _, h := range group {
+			if names[h.ID] != h.Label {
+				return myerrors.NewValidationError("请重新选择办理范围：" + h.Label)
+			}
 		}
 	}
 	return nil

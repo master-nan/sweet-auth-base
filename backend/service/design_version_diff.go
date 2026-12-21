@@ -112,6 +112,13 @@ func (a designSnapshot) values() (map[versionKey]string, map[string]string) {
 			put("flow", key, "to", action.To)
 			put("flow", key, "tab", ref(action.RequireID))
 			put("flow", key, "button_code", action.ButtonCode)
+			if len(action.Handlers) > 0 {
+				var handlers []string
+				for _, h := range action.Handlers {
+					handlers = append(handlers, fmt.Sprintf("%s · %s (#%d)", h.Kind, h.Label, h.ID))
+				}
+				put("flow", key, "handlers", strings.Join(handlers, ", "))
+			}
 		}
 	}
 	for i, r := range a.Layout.Rules {

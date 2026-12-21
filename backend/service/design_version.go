@@ -319,6 +319,9 @@ func (s *SysTableService) SaveDesignVersion(ctx context.Context, id int, edit re
 }
 
 func restoreDesign(tx *gorm.DB, id int, live, target *versionState) error {
+	if err := validateHandlerReferences(tx, target.Layout); err != nil {
+		return err
+	}
 	var layout any
 	if target.Layout != nil {
 		data, err := json.Marshal(target.Layout)

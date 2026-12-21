@@ -45,6 +45,9 @@ func (s *SysTableService) updateFormLayout(ctx context.Context, id int, edit *re
 		return err
 	}
 	err = s.editDesign(ctx, id, "layout", func(tx *gorm.DB) error {
+		if err := validateHandlerReferences(tx, &edit.Layout); err != nil {
+			return err
+		}
 		if err := s.sysTableRepo.Update(tx, map[string]any{"form_layout": string(encoded)}, id); err != nil {
 			return err
 		}

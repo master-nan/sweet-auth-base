@@ -38,11 +38,14 @@ type GeneralizationRepository interface {
 type DocumentRepository interface {
 	GeneralizationRepository
 	GeneralizationPermissionRepository
+	DocumentMemberships(context.Context, int) (DocumentMemberships, error)
 	WithDocumentDB(*gorm.DB) DocumentRepository
 	DocumentRowCount(context.Context, model.SysTable, string, interface{}) (int64, error)
 	DocumentRows(context.Context, model.SysTable, string, interface{}, GeneralizationPermission) ([]map[string]interface{}, error)
 	LockDocumentRow(context.Context, model.SysTable, int, map[string]interface{}, GeneralizationPermission) (map[string]interface{}, error)
 }
+
+type DocumentMemberships map[string]map[int]bool
 
 type GeneralizationPermissionRepository interface {
 	DBWithContext(context.Context) *gorm.DB

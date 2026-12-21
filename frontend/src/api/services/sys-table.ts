@@ -172,7 +172,15 @@ export interface ListView {
   dense: boolean
 }
 
+export type HandlerKind = 'user' | 'role' | 'department'
+export interface DocumentHandler {
+  kind: HandlerKind
+  id: number
+  label: string
+}
+
 export interface DocumentAction {
+  handlers?: DocumentHandler[]
   name: string
   from: string
   to: string

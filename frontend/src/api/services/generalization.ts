@@ -3,6 +3,40 @@ import type { Query, ResponseData } from '@/types/global'
 import { instance } from '@/boot/axios'
 import { localLoadingRequestConfig } from '@/api/request-config'
 import type { AxiosRequestConfig, AxiosResponse, Method } from 'axios'
+import type { HandlerKind } from './sys-table'
+import { ref } from 'vue'
+
+export const taskRevision = ref(0)
+
+export interface DocumentTask {
+  id: number
+  table_code: string
+  table_name: string
+  title: string
+  status: string
+  actions: { name: string; to: string; via: HandlerKind }[]
+}
+
+export interface TaskPage {
+  total: number
+  page_size: number
+  tables: Record<string, string>
+  items: DocumentTask[]
+}
+
+export async function getDocumentTasks(params: {
+  page?: number
+  table_code?: string
+  record_id?: number
+  via?: HandlerKind
+  count_only?: boolean
+}) {
+  const { data } = await instance.get<ResponseData<TaskPage>>('/admin/runtime/document-tasks', {
+    ...localLoadingRequestConfig, params,
+  })
+  if (!data.success) throw new Error(data.message || t('tasks.failed'))
+  return data.data
+}
 
 export interface GeneralizationListResult {
   data: Array<Record<string, any>>
@@ -171,12 +205,14 @@ export const useGeneralizationApi = () => {
 
   const createGeneralization = async (req: GeneralizationCreateReq) => {
     return instance.post<ResponseData<boolean>>('/admin/generalization/create', req).then((res) => {
+      if (res.data.success) taskRevision.value++
       return res.data
     })
   }
 
   const updateGeneralization = async (req: GeneralizationUpdateReq) => {
     return instance.put<ResponseData<boolean>>('/admin/generalization/update', req).then((res) => {
+      if (res.data.success) taskRevision.value++
       return res.data
     })
   }
@@ -185,6 +221,7 @@ export const useGeneralizationApi = () => {
     return instance
       .delete<ResponseData<boolean>>('/admin/generalization/delete', { data: req })
       .then((res) => {
+        if (res.data.success) taskRevision.value++
         return res.data
       })
   }
