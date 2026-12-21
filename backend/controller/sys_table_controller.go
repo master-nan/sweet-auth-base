@@ -259,7 +259,7 @@ func (t *TableController) CreateTable(ctx *gin.Context) {
 			return
 		}
 		var req request.ModuleInstall
-		if err := ctx.ShouldBindJSON(&req); err != nil {
+		if err := ctx.ShouldBindBodyWith(&req, binding.JSON); err != nil {
 			_ = ctx.Error(myerrors.ErrParamInvalid)
 			return
 		}

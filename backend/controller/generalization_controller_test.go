@@ -2,10 +2,47 @@ package controller
 
 import (
 	"backend/enum"
+	myerrors "backend/internal/errors"
 	"backend/internal/utils"
 	"backend/model"
+	"backend/service"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 )
+
+func TestFollowReminderAfterAuditBodyCapture(t *testing.T) {
+	for _, test := range []struct {
+		decision string
+		want     error
+	}{
+		// A valid decision must reach the permission check, even with an empty service.
+		{"confirmed", myerrors.ErrDataPermissionRuntimeFailed},
+		{"later", myerrors.ErrDataPermissionRuntimeFailed},
+		{"active", myerrors.ErrDataPermissionRuntimeFailed},
+		{"invalid", myerrors.ErrParamInvalid},
+	} {
+		t.Run(test.decision, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			body := `{"table_code":"tms_waybill","record_id":450923973214720,"action":"提交结算","stamp":"` +
+				strings.Repeat("a", 64) + `","decision":"` + test.decision + `"}`
+			ctx.Request = httptest.NewRequest("POST", "/admin/runtime/document-tasks", strings.NewReader(body))
+			ctx.Request.Header.Set("Content-Type", binding.MIMEJSON)
+			ctx.Set("user", model.SysUser{})
+			var audit any
+			if err := ctx.ShouldBindBodyWith(&audit, binding.JSON); err != nil {
+				t.Fatal(err)
+			}
+			NewGeneralizationController(&service.GeneralizationService{}, nil, nil).FollowReminder(ctx)
+			if len(ctx.Errors) != 1 || ctx.Errors.Last().Err != test.want {
+				t.Fatalf("got %v, want %v", ctx.Errors, test.want)
+			}
+		})
+	}
+}
 
 func TestMenuAllowsTableCode(t *testing.T) {
 	tests := []struct {
