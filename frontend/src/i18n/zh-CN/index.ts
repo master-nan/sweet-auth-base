@@ -300,6 +300,7 @@ export default {
     empty: '尚未配置动作', invalid: '请核对动作名称、来源和目标状态', noStart: '初始状态缺少对应动作',
     offline: '流转未启用', confirm: '确认执行「{action}」？', done: '已执行「{action}」', failed: '操作失败，请刷新单据后重试',
     clear: '清除流转配置', permissionTip: '需具备查看、编辑及所选按钮权限', changed: '状态已变化，请刷新单据',
+    revisionChanged: '单据或明细已被修改，本次操作未执行，请核对最新数据后重试。',
     warn: '需确认的业务规则', test: '模拟执行', requiredLine: '至少一行{tab}', condition: '执行条件',
   },
   history: {

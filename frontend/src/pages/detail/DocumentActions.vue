@@ -78,7 +78,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQuasar } from 'quasar'
 import type { Menu } from '@/api/services/sys-menu'
@@ -142,6 +142,14 @@ const choices = computed(() =>
   availableActions(flow.value, state.value, props.menu.menu_buttons ?? [], assignment.value),
 )
 defineExpose({ choices })
+let dismissConflict: (() => void) | undefined
+function clearConflict() {
+  dismissConflict?.()
+  dismissConflict = undefined
+}
+watch([() => props.recordId, () => props.table.table_code], clearConflict)
+onBeforeUnmount(clearConflict)
+
 function locateMissing(action: DocumentAction) {
   const id = missingRelation(action, props.lines)
   if (!id) return false
@@ -151,7 +159,9 @@ function locateMissing(action: DocumentAction) {
   return true
 }
 function requestAction(action: DocumentAction) {
-  if (!saving.value && !locateMissing(action)) pending.value = action
+  if (saving.value) return
+  clearConflict()
+  if (!locateMissing(action)) pending.value = action
 }
 const tab = computed(
   () => props.table.table_relations?.find((r) => r.id === pending.value?.require_id)?.document_tab,
@@ -198,7 +208,14 @@ async function submit() {
     if (result.success) $q.notify({ type: 'positive', message: t('flow.done', { action: name }) })
     else $q.notify({ type: 'negative', message: result.message || t('flow.failed') })
   } catch (error) {
-    if (isRevisionConflict(error)) $q.notify({type:'warning', message:t('flow.changed')})
+    if (isRevisionConflict(error)) {
+      dismissConflict = $q.notify({
+        type: 'warning',
+        position: 'bottom',
+        group: false,
+        message: t('flow.revisionChanged'),
+      })
+    }
   } finally {
     saving.value = false
     pending.value = undefined

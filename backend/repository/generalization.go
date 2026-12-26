@@ -47,6 +47,7 @@ type DocumentRepository interface {
 	DocumentMemberships(context.Context, int) (DocumentMemberships, error)
 	WithDocumentDB(*gorm.DB) DocumentRepository
 	DocumentRowCount(context.Context, model.SysTable, string, interface{}) (int64, error)
+	HasDocumentRow(context.Context, model.SysTable, string, any, GeneralizationPermission) (bool, error)
 	LockReference(context.Context, model.SysTable, string, any) (bool, error)
 	DocumentLineDigest(context.Context, model.SysTable, string, any, bool) (string, error)
 	DocumentSummary(context.Context, model.SysTable, model.SysTableRelation, any, GeneralizationPermission) (DocumentSummary, error)

@@ -2,6 +2,9 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"strings"
@@ -16,6 +19,7 @@ import (
 	testutil "backend/internal/test"
 	"backend/internal/utils"
 	"backend/model"
+	"backend/repository"
 	"backend/repository/impl"
 	"github.com/google/go-cmp/cmp"
 	"gorm.io/gorm"
@@ -31,6 +35,37 @@ func TestGeneralizationSaveDocument(t *testing.T) {
 		{"PostgreSQL", openSysTableRelationPostgreSQL},
 	} {
 		t.Run(engine.name, func(t *testing.T) {
+			t.Run("streamed_revision_preserves_snapshot", func(t *testing.T) {
+				f := newDocumentFixture(t, engine.open(t))
+				f.seedTwoDocuments(t)
+				if err := f.db.Exec("ALTER TABLE doc_lines ADD COLUMN amount NUMERIC(18,4)").Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := f.db.Exec("UPDATE doc_lines SET label = ?, amount = 10.0123 WHERE id = 12", "运费 <&>\n").Error; err != nil {
+					t.Fatal(err)
+				}
+				table := f.lines.Table
+				table.TableFields = append(table.TableFields, model.SysTableField{FieldCode: "amount", FieldType: enum.DecimalFieldType})
+				repo := f.svc.generalizationRepo.(repository.DocumentRepository)
+				for _, id := range []int{10, 20} {
+					// The previous implementation encoded the whole slice in one pass.
+					var before []map[string]any
+					if err := f.db.Table("doc_lines").Select("id, label, master_id, CAST(amount AS text) AS amount").
+						Where("master_id = ?", id).Order("id ASC").Find(&before).Error; err != nil {
+						t.Fatal(err)
+					}
+					h := sha256.New()
+					if err := json.NewEncoder(h).Encode(before); err != nil {
+						t.Fatal(err)
+					}
+					for _, lock := range []bool{false, true} {
+						got, err := repo.DocumentLineDigest(f.ctx, table, "master_id", id, lock)
+						if err != nil || got != hex.EncodeToString(h.Sum(nil)) {
+							t.Fatalf("incompatible revision for id=%d lock=%v, err=%v", id, lock, err)
+						}
+					}
+				}
+			})
 			t.Run("reads_only_own_lines", func(t *testing.T) {
 				f := newDocumentFixture(t, engine.open(t))
 				f.seedTwoDocuments(t)

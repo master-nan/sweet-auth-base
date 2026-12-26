@@ -231,6 +231,16 @@ func TestDocumentHistoryRechecksRowPermissions(t *testing.T) {
 	if err != nil || len(hidden.Items) != 0 {
 		t.Fatalf("explicit row ID bypassed data rights: %+v %v", hidden, err)
 	}
+	master := map[string]any{"id": id}
+	if found, err := f.svc.hasVisibleDocumentRow(f.ctx, f.lines, master); err != nil || !found {
+		t.Fatalf("required visible line missed: %v %v", found, err)
+	}
+	if err := f.db.Exec("UPDATE doc_lines SET owner_org_id = 99").Error; err != nil {
+		t.Fatal(err)
+	}
+	if found, err := f.svc.hasVisibleDocumentRow(f.ctx, f.lines, master); err != nil || found {
+		t.Fatalf("hidden rows must not satisfy transition requirements: %v %v", found, err)
+	}
 	if err = f.db.Exec("ALTER TABLE doc_masters ADD COLUMN owner_org_id BIGINT DEFAULT 99").Error; err != nil {
 		t.Fatal(err)
 	}

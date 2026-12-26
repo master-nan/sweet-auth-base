@@ -161,15 +161,31 @@ func (gs *GeneralizationService) checkDocumentAction(ctx context.Context, action
 		return myerrors.NewValidationError("单据状态已变化，请刷新后再操作")
 	}
 	if action.required != nil {
-		rows, err := gs.ReadDocumentRows(ctx, *action.required, original, false)
+		found, err := gs.hasVisibleDocumentRow(ctx, *action.required, original)
 		if err != nil {
 			return err
 		}
-		if len(rows) == 0 {
+		if !found {
 			return myerrors.NewValidationError(action.step.Name + "：至少需要一行可见的" + action.required.Relation.DocumentTab)
 		}
 	}
 	return nil
+}
+
+func (gs *GeneralizationService) hasVisibleDocumentRow(ctx context.Context, section DocumentSection, master map[string]any) (bool, error) {
+	key := master[section.Relation.ReferenceKey]
+	if key == nil || key == "" {
+		return false, nil
+	}
+	repo, ok := gs.generalizationRepo.(repository.DocumentRepository)
+	if !ok {
+		return false, myerrors.ErrDataPermissionRuntimeFailed
+	}
+	access, err := gs.ResolveDataPermission(ctx, section.Table, model.DataPermissionOperationDetail)
+	if err != nil {
+		return false, err
+	}
+	return repo.HasDocumentRow(ctx, section.Table, section.Relation.ForeignKey, key, access)
 }
 
 func (gs *GeneralizationService) documentMemberships(ctx context.Context) (repository.DocumentMemberships, error) {

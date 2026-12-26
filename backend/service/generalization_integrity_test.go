@@ -82,6 +82,31 @@ func TestWriteReceiptAndRevision(t *testing.T) {
 	}
 }
 
+func TestUnopenedLineEditRejectsOldDocument(t *testing.T) {
+	f := ruleFixture(t)
+	f.master.FormLayout = nil
+	if err := f.db.Exec("INSERT INTO doc_masters VALUES (10, 'first')").Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 21; i++ {
+		if err := f.db.Exec("INSERT INTO doc_lines VALUES (?,10,'income','10.01')", i).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := f.revision(t, 10)
+	if err := f.db.Exec("UPDATE doc_lines SET amount='15.01' WHERE id=21").Error; err != nil {
+		t.Fatal(err)
+	}
+	before := f.snapshot(t)
+	if _, err := f.submit(10, "stale-header", old, "modified"); myerrors.KindOf(err) != myerrors.KindConflict {
+		t.Fatalf("last page change ignored: %v", err)
+	}
+	f.assertUnchanged(t, before)
+	if _, err := f.submit(10, "new-header", f.revision(t, 10), "modified"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRelatedDeleteAndBatchAtomicity(t *testing.T) {
 	f := ruleFixture(t)
 	for _, stmt := range []string{

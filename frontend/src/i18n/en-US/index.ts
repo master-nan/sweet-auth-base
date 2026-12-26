@@ -300,6 +300,7 @@ export default {
     empty: 'No actions yet', invalid: 'Check action names and states', noStart: 'No action from the initial state',
     offline: 'Transitions disabled', confirm: 'Confirm {action}?', done: 'Completed: {action}', failed: 'Action failed. Refresh the document and retry.',
     clear: 'Clear configuration', permissionTip: 'Requires view, edit and the selected button', changed: 'State changed. Refresh this document.',
+    revisionChanged: 'The document or its lines changed. No action was taken. Review the latest data and try again.',
     warn: 'Rules to acknowledge', test: 'Simulate', requiredLine: 'At least one row in {tab}', condition: 'Requirements',
   },
   history: {

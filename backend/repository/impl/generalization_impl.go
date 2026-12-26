@@ -275,6 +275,16 @@ func (g *GeneralizationRepositoryImpl) documentQuery(ctx context.Context, table 
 	return util.ApplyGeneralizationPermission(base, permission, table)
 }
 
+func (g *GeneralizationRepositoryImpl) HasDocumentRow(ctx context.Context, table model.SysTable, key string, value any, permission repository.GeneralizationPermission) (bool, error) {
+	query, err := g.documentQuery(ctx, table, key, value, permission)
+	if err != nil {
+		return false, err
+	}
+	var ids []int
+	err = query.Limit(1).Pluck("id", &ids).Error
+	return len(ids) > 0, err
+}
+
 func (g *GeneralizationRepositoryImpl) DocumentPage(ctx context.Context, table model.SysTable, key string, value any, permission repository.GeneralizationPermission, offset, limit int) ([]map[string]any, error) {
 	query, err := g.documentQuery(ctx, table, key, value, permission)
 	if err != nil {
@@ -342,13 +352,40 @@ func (g *GeneralizationRepositoryImpl) DocumentLineDigest(ctx context.Context, t
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
-	var rows []map[string]any
-	if err := query.Select(strings.Join(detailSelectParts(table), ",")).Find(&rows).Error; err != nil {
+	rows, err := query.Select(strings.Join(detailSelectParts(table), ",")).Rows()
+	if err != nil {
 		return "", err
 	}
+	defer rows.Close()
+	// Preserve the existing JSON slice encoding (including nil and the trailing
+	// newline) so in-flight editors can still submit their original revisions.
 	h := sha256.New()
-	if err := json.NewEncoder(h).Encode(rows); err != nil {
+	first := true
+	row := make(map[string]any, len(table.TableFields))
+	for rows.Next() {
+		clear(row)
+		if err := query.ScanRows(rows, &row); err != nil {
+			return "", err
+		}
+		data, err := json.Marshal(row)
+		if err != nil {
+			return "", err
+		}
+		if first {
+			h.Write([]byte("["))
+			first = false
+		} else {
+			h.Write([]byte(","))
+		}
+		h.Write(data)
+	}
+	if err := rows.Err(); err != nil {
 		return "", err
+	}
+	if first {
+		h.Write([]byte("null\n"))
+	} else {
+		h.Write([]byte("]\n"))
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
