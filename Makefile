@@ -20,6 +20,7 @@ help:
 	@printf '%s\n' '  make backend-test                         只跑 Go 测试'
 	@printf '%s\n' '  make frontend-ci                          只跑前端 lint/typecheck/build'
 	@printf '%s\n' '  make verify                               快速验证，不含 Race/PostgreSQL/Vitest'
+	@printf '%s\n' '  make release-check-local                  用隔离的 Docker PostgreSQL 运行完整发布检查'
 	@printf '%s\n' '  SWEET_TEST_POSTGRES_DSN=postgres://... make ci-check'
 	@printf '%s\n' '                                            PR 日常检查，使用真实 PostgreSQL'
 	@printf '%s\n' '  SWEET_TEST_POSTGRES_DSN=postgres://... make release-check'
@@ -56,6 +57,10 @@ ci-check:
 	@cd backend && GOTOOLCHAIN=$(GO_CI_TOOLCHAIN) SWEET_REQUIRE_POSTGRES_TESTS=true go test ./... -count=1
 	cd frontend && yarn quasar prepare && yarn test
 	$(MAKE) frontend-ci
+
+.PHONY: release-check-local
+release-check-local:
+	sh scripts/release-check-local.sh
 
 release-check: ci-check
 	@cd backend && GOTOOLCHAIN=$(GO_CI_TOOLCHAIN) SWEET_REQUIRE_POSTGRES_TESTS=true go test -p=1 ./... -count=3

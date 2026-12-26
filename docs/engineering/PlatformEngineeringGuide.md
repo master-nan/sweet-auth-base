@@ -569,6 +569,8 @@ File -> repository + storage + signer/access policy
 
 Version 19 `canonical_time_id_contract` 把历史 `timestamp without time zone` 按 `Asia/Shanghai` 墙上时间转换为 `timestamptz`，并移除单列 `id` 主键的数据库自增默认值和关联 sequence。既有主键及其外键关系不改写。
 
+已执行的迁移不会自动覆盖后来新增的表。新增单列整数 `id` 主键要显式配置 `autoIncrement:false`，由应用的雪花 ID 回调赋值。Version 35 仅修复旧库的 `sys_reminder_receipt.id`，保留原 ID 和 `previous_id` 关系。调整模型或迁移后，提交前运行 `make release-check-local`（Docker 临时 PostgreSQL 16）或使用专用测试库运行 `make release-check`，同时覆盖空库、升级和重复执行。
+
 Migration registry 的已应用事实写入 `schema_migration(version, key, checksum, applied_at)`。checksum 绑定已发布步骤内容，严格 db-preflight 负责检查 ledger 是否缺失、不完整、含未知版本或发生 checksum 漂移；不得手改 ledger 来绕过迁移失败。外部部署必须显式关闭启动期 Migration/Seed，再通过受控 Make 目标分别执行。
 
 配置结构位于 [config/config.go](../../backend/config/config.go)，`initialize.LoadConfig` 读取 YAML 与受控环境变量并执行生产安全校验。PostgreSQL 与 Redis 的 TLS 配置分别覆盖 mode/CA/client cert/key 和 enabled/server name/CA/client cert/key。秘密不得提交到配置示例或文档，external compose 也不得提供 production secret fallback。
