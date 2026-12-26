@@ -639,6 +639,7 @@ export default {
     failed: 'Could not load document lines',
     lines: '{count} lines',
     searchLines: 'Search {tab}',
+    refreshLines: 'Rows changed. Refresh to review the latest details.',
     noMatch: 'No matching lines',
     matchCount: '{count} matched',
     allCount: '{count} total',

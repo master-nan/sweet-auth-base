@@ -57,6 +57,19 @@ function page(actor: string, next?: string) {
 }
 
 describe('document history', () => {
+  it('can locate an authorized row on a page that has not been opened', async () => {
+    const w = render()
+    const data = page('admin')
+    Object.assign(data.data.items[0]!.changes[0]!, { relation_id: 5, position: 1002 })
+    get.mockResolvedValueOnce(data)
+    await w.setProps({ lines: new Map([[5, { count: 1004 }]]) })
+    await w.get('[data-icon="history"]').trigger('click')
+    await flushPromises()
+    await w.get('[data-icon="my_location"]').trigger('click')
+    w.findComponent({ name: 'QDialog' }).vm.$emit('hide')
+    expect(w.emitted('locate')).toEqual([[5, '9007199254740993', 1002]])
+    w.unmount()
+  })
   const scope = { relationId: 5, rowId: '9007199254740993', tab: '收入明细', number: 26 }
   const rows = new Map([[5, new Set([scope.rowId])]])
   it('limits changes to the exact line across empty batches and switches back to the whole document', async () => {

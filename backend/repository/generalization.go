@@ -35,6 +35,12 @@ type GeneralizationRepository interface {
 	HardDelete(context.Context, model.SysTable, int) error
 }
 
+type DocumentSummary struct {
+	Count    int64  `json:"count"`
+	Quantity string `json:"quantity,omitempty"`
+	Amount   string `json:"amount,omitempty"`
+}
+
 type DocumentRepository interface {
 	GeneralizationRepository
 	GeneralizationPermissionRepository
@@ -43,6 +49,9 @@ type DocumentRepository interface {
 	DocumentRowCount(context.Context, model.SysTable, string, interface{}) (int64, error)
 	LockReference(context.Context, model.SysTable, string, any) (bool, error)
 	DocumentLineDigest(context.Context, model.SysTable, string, any, bool) (string, error)
+	DocumentSummary(context.Context, model.SysTable, model.SysTableRelation, any, GeneralizationPermission) (DocumentSummary, error)
+	DocumentPage(context.Context, model.SysTable, string, any, GeneralizationPermission, int, int) ([]map[string]any, error)
+	DocumentPositions(context.Context, model.SysTable, string, any, GeneralizationPermission, []int) (map[int]int, error)
 	DocumentRows(context.Context, model.SysTable, string, interface{}, GeneralizationPermission) ([]map[string]interface{}, error)
 	ExportDocumentRows(context.Context, model.SysTable, string, []any, GeneralizationPermission, int) ([]map[string]any, error)
 	LockDocumentRow(context.Context, model.SysTable, int, map[string]interface{}, GeneralizationPermission) (map[string]interface{}, error)

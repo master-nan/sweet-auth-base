@@ -44,6 +44,74 @@ func (gs *GeneralizationService) ResolveDocumentSection(ctx context.Context, mas
 }
 
 func (gs *GeneralizationService) ReadDocumentRows(ctx context.Context, section DocumentSection, master map[string]interface{}, forUpdate bool) ([]map[string]interface{}, error) {
+	return gs.readDocumentRows(ctx, section, master, forUpdate, 0, -1)
+}
+
+const documentPageSize = 10
+
+func (gs *GeneralizationService) ReadDocumentPage(ctx context.Context, section DocumentSection, master map[string]any, page int) ([]map[string]any, error) {
+	if page <= 0 || page > int(^uint(0)>>1)/documentPageSize {
+		return nil, myerrors.ErrParamInvalid
+	}
+	return gs.readDocumentRows(ctx, section, master, false, (page-1)*documentPageSize, documentPageSize)
+}
+
+func documentVisibleFields(section DocumentSection, forUpdate bool) map[string]bool {
+	visible := map[string]bool{"id": true}
+	for _, f := range section.Table.TableFields {
+		if f.FieldCode == section.Relation.ForeignKey || f.IsPrimaryKey || security.IsManagedMetadataField(f.FieldCode) || security.IsSensitiveFieldName(f.FieldCode) {
+			continue
+		}
+		if forUpdate {
+			visible[f.FieldCode] = f.IsUpdateShow
+		} else {
+			visible[f.FieldCode] = documentDetailVisible(f)
+		}
+	}
+	return visible
+}
+
+func (gs *GeneralizationService) ReadDocumentSummary(ctx context.Context, section DocumentSection, master map[string]any) (repository.DocumentSummary, error) {
+	var empty repository.DocumentSummary
+	repo, ok := gs.generalizationRepo.(repository.DocumentRepository)
+	if !ok {
+		return empty, myerrors.ErrDataPermissionRuntimeFailed
+	}
+	rel := section.Relation
+	visible := documentVisibleFields(section, false)
+	metric := func(code string) string {
+		for _, f := range section.Table.TableFields {
+			if f.FieldCode == code && visible[code] && !f.IsPrimaryKey && f.FieldCategory != enum.CalculatedField && f.FieldCategory != enum.VirtualField {
+				return code
+			}
+		}
+		return ""
+	}
+	rel.QuantityField = metric(rel.QuantityField)
+	if rel.AmountField != "" {
+		// A hidden configured amount must not fall back to price times quantity.
+		rel.AmountField, rel.PriceField = metric(rel.AmountField), ""
+	} else {
+		rel.PriceField = metric(rel.PriceField)
+	}
+	value := master[rel.ReferenceKey]
+	if value == nil || value == "" {
+		if rel.QuantityField != "" {
+			empty.Quantity = "0"
+		}
+		if rel.AmountField != "" || (rel.QuantityField != "" && rel.PriceField != "") {
+			empty.Amount = "0"
+		}
+		return empty, nil
+	}
+	access, err := gs.ResolveDataPermission(ctx, section.Table, model.DataPermissionOperationDetail)
+	if err != nil {
+		return empty, err
+	}
+	return repo.DocumentSummary(ctx, section.Table, rel, value, access)
+}
+
+func (gs *GeneralizationService) readDocumentRows(ctx context.Context, section DocumentSection, master map[string]any, forUpdate bool, offset, limit int) ([]map[string]any, error) {
 	repo, ok := gs.generalizationRepo.(repository.DocumentRepository)
 	if !ok {
 		return nil, myerrors.ErrDataPermissionRuntimeFailed
@@ -56,21 +124,11 @@ func (gs *GeneralizationService) ReadDocumentRows(ctx context.Context, section D
 	if err != nil {
 		return nil, err
 	}
-	rows, err := repo.DocumentRows(ctx, section.Table, section.Relation.ForeignKey, value, access)
+	rows, err := repo.DocumentPage(ctx, section.Table, section.Relation.ForeignKey, value, access, offset, limit)
 	if err != nil {
 		return nil, err
 	}
-	visible := map[string]bool{"id": true}
-	for _, f := range section.Table.TableFields {
-		if f.FieldCode == section.Relation.ForeignKey || f.IsPrimaryKey || security.IsManagedMetadataField(f.FieldCode) || security.IsSensitiveFieldName(f.FieldCode) {
-			continue
-		}
-		if forUpdate {
-			visible[f.FieldCode] = f.IsUpdateShow
-		} else {
-			visible[f.FieldCode] = documentDetailVisible(f)
-		}
-	}
+	visible := documentVisibleFields(section, forUpdate)
 	for _, row := range rows {
 		maps.DeleteFunc(row, func(k string, _ any) bool { return !visible[k] })
 	}

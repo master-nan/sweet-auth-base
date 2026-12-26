@@ -3,12 +3,11 @@ import type { TableField } from '@/api/services/sys-table'
 import type { DocumentLine } from './document-lines'
 import { visibleTotals, type RuleGroup } from './document-rules'
 
-const pageSize = 10
+export const pageSize = 10
 type View = { query: string; page: number }
 
-// Only the read-only projection is filtered. Rules, readiness and history
-// continue to use all authorized lines, including other pages.
-export function useDocumentReview<T extends RuleGroup>(
+// loadedPage = 0 means all rows of this tab are available for display-value search.
+export function useDocumentReview<T extends RuleGroup & { loadedPage?: number }>(
   current: ComputedRef<T | undefined>,
   display: (group: T, field: TableField, row: DocumentLine['data']) => unknown,
 ) {
@@ -24,7 +23,8 @@ export function useDocumentReview<T extends RuleGroup>(
   const matches = computed(() => {
     const group = current.value
     if (!group) return []
-    const rows = group.lines.map((line, index) => ({ line, number: index + 1 }))
+    const offset = group.loadedPage ? (group.loadedPage - 1) * pageSize : 0
+    const rows = group.lines.map((line, index) => ({ line, number: offset + index + 1 }))
     if (!term.value) return rows
     return rows.filter(({ line }) =>
       group.columns.some((field) =>
@@ -32,21 +32,30 @@ export function useDocumentReview<T extends RuleGroup>(
       ),
     )
   })
-  const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize)))
+  const count = computed(() => term.value ? matches.value.length : current.value?.summary?.count ?? matches.value.length)
+  const pages = computed(() => Math.max(1, Math.ceil(count.value / pageSize)))
   const page = computed({
     get: () => Math.min(view.value?.page ?? 1, pages.value),
     set(value: number) {
       if (current.value) views.value[current.value.relation.id] = { query: query.value, page: value }
     },
   })
-  const rows = computed(() => matches.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+  const rows = computed(() => current.value?.loadedPage
+    ? matches.value
+    : matches.value.slice((page.value - 1) * pageSize, page.value * pageSize))
   const matchedTotals = computed(() =>
     current.value && term.value && matches.value.length
-      ? visibleTotals({ ...current.value, lines: matches.value.map(({ line }) => line) })
+      ? visibleTotals(current.value, matches.value.map(({ line }) => line))
       : undefined,
   )
 
-  function reveal(rowId: string) {
+  function reveal(rowId: string, position?: number) {
+    if (current.value?.loadedPage !== 0) {
+      query.value = ''
+      const number = matches.value.find(({ line }) => line.key === rowId)?.number ?? position
+      if (number) page.value = Math.ceil(number / pageSize)
+      return
+    }
     const find = () => matches.value.findIndex(({ line }) => line.key === rowId)
     let index = find()
     if (index < 0) {
@@ -58,7 +67,7 @@ export function useDocumentReview<T extends RuleGroup>(
 
   return {
     query, rows, pages, page, matchedTotals, reveal,
-    count: computed(() => matches.value.length),
+    count, searching: computed(() => !!term.value),
     reset: () => { views.value = {} },
   }
 }

@@ -334,7 +334,32 @@ func (gc *GeneralizationController) DetailByCode(ctx *gin.Context) {
 			_ = ctx.Error(err)
 			return
 		}
-		rows, err := gc.generalizationService.ReadDocumentRows(ctx.Request.Context(), section, data, scene == "update")
+		rawPage, paged := ctx.GetQuery("page")
+		summary := ctx.Query("view") == "summary"
+		if (summary || paged) && scene != "detail" || (summary && paged) {
+			_ = ctx.Error(myerrors.ErrParamInvalid)
+			return
+		}
+		if summary {
+			totals, err := gc.generalizationService.ReadDocumentSummary(ctx.Request.Context(), section, data)
+			if err != nil {
+				_ = ctx.Error(err)
+				return
+			}
+			resp.SetData(totals)
+			return
+		}
+		var rows []map[string]any
+		if paged {
+			page, parseErr := strconv.Atoi(rawPage)
+			if parseErr != nil {
+				_ = ctx.Error(myerrors.ErrParamInvalid)
+				return
+			}
+			rows, err = gc.generalizationService.ReadDocumentPage(ctx.Request.Context(), section, data, page)
+		} else {
+			rows, err = gc.generalizationService.ReadDocumentRows(ctx.Request.Context(), section, data, scene == "update")
+		}
 		if err != nil {
 			_ = ctx.Error(err)
 			return

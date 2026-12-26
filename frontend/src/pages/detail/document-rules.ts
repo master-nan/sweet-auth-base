@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js'
+import type { DocumentSummary } from '@/api/services/generalization'
 import type { DocumentRule, TableField, TableRelation } from '@/api/services/sys-table'
 import { fieldAccess, type FieldScene } from '@/utils/field-layout'
 import { parseLinkageConfig } from '@/utils/field-metadata'
@@ -7,6 +8,7 @@ import { documentTotals, type DocumentLine } from './document-lines'
 type Row = Record<string, unknown>
 export type FieldOptions = Record<string, { label: string; value: unknown }[]>
 export type RuleGroup = {
+  summary?: DocumentSummary | undefined
   relation: TableRelation
   lines: DocumentLine[]
   columns: TableField[]
@@ -17,25 +19,30 @@ const text = (v: unknown) =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? String(v).trim() : ''
 
 // All consumers, including cross-tab summaries, observe the same visibility checks.
-export function visibleTotals(group: RuleGroup) {
+export function visibleTotals(group: RuleGroup, matches?: DocumentLine[]) {
   const visible = (code?: string) =>
     group.columns.some(
       (f) => f.field_code === code && group.scenes.every((s) => fieldAccess(f, s) !== 'hidden'),
     )
   const { quantity_field: qty, amount_field: amount, price_field: price } = group.relation
-  const qtyColumn = visible(qty) ? qty : undefined
+  const summary = matches ? undefined : group.summary
+  const qtyColumn = visible(qty) && (!summary || summary.quantity !== undefined) ? qty : undefined
   const amountColumn = amount
-    ? visible(amount)
+    ? visible(amount) && (!summary || summary.amount !== undefined)
       ? amount
       : undefined
-    : qtyColumn && visible(price)
+    : qtyColumn && visible(price) && (!summary || summary.amount !== undefined)
       ? price
       : undefined
   const settings = {
     ...(qtyColumn && { quantity_field: qtyColumn }),
     ...(amountColumn && (amount ? { amount_field: amountColumn } : { price_field: amountColumn })),
   }
-  return { ...documentTotals(settings, group.lines), qtyColumn, amountColumn }
+  if (summary) {
+    const sum = new Exact(summary.amount ?? '0')
+    return { quantity: new Exact(summary.quantity ?? '0').toFixed(), amount: sum.toFixed(Math.max(2, sum.decimalPlaces())), qtyColumn, amountColumn }
+  }
+  return { ...documentTotals(settings, matches ?? group.lines), qtyColumn, amountColumn }
 }
 
 export function runDocumentRules(rules: DocumentRule[], groups: RuleGroup[], scene: FieldScene) {

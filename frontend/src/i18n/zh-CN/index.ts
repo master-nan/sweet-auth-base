@@ -639,6 +639,7 @@ export default {
     failed: '明细加载失败',
     lines: '{count} 行',
     searchLines: '搜索{tab}',
+    refreshLines: '明细已变化，请刷新后重新核对',
     noMatch: '没有匹配的明细',
     matchCount: '匹配 {count} 行',
     allCount: '全部 {count} 行',

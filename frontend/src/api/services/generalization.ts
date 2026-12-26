@@ -84,6 +84,12 @@ export interface GeneralizationListResult {
   total: number
 }
 
+export interface DocumentSummary {
+  count: number
+  quantity?: string
+  amount?: string
+}
+
 export interface DocumentHistoryEvent {
   id: string
   actor: string
@@ -95,6 +101,7 @@ export interface DocumentHistoryEvent {
     label?: string
     transition?: string
     row_id: string
+    position?: number
     action: 'create' | 'update' | 'delete'
     fields: { name: string; before: string | null; after: string | null }[]
   }[]
@@ -236,17 +243,26 @@ export const useGeneralizationApi = () => {
       )
       .then((res) => res.data)
 
+  const getDocumentSummary = async (tableCode: string, id: number, relationId: number, menuId: number) =>
+    instance
+      .get<ResponseData<DocumentSummary>>(
+        `/admin/generalization/detail/code/${tableCode}/${id}`,
+        { params: { relation_id: relationId, menu_id: menuId, view: 'summary' } },
+      )
+      .then((res) => res.data)
+
   const getDocumentRows = async (
     tableCode: string,
     id: number,
     relationId: number,
     menuId: number,
     scene: 'detail' | 'update',
+    page?: number,
   ) =>
     instance
       .get<ResponseData<Record<string, any>[]>>(
         `/admin/generalization/detail/code/${tableCode}/${id}`,
-        { params: { relation_id: relationId, menu_id: menuId, scene } },
+        { ...localLoadingRequestConfig, params: { relation_id: relationId, menu_id: menuId, scene, page } },
       )
       .then((res) => res.data)
 
@@ -289,6 +305,7 @@ export const useGeneralizationApi = () => {
     resetAttempt,
     batchDeleteGeneralization,
     getDocumentHistory,
+    getDocumentSummary,
     getDocumentRows,
     getGeneralizationDetailByCode,
     createGeneralization,

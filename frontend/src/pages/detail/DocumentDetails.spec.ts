@@ -6,9 +6,9 @@ import { SysTableRelationType, SysTableFieldType, SysTableFieldInputType } from 
 import type { FormLayout, TableRelation, TableField } from '@/api/services/sys-table'
 import DocumentDetails from './DocumentDetails.vue'
 
-const mocks = vi.hoisted(() => ({ rows: vi.fn(), schema: vi.fn() }))
+const mocks = vi.hoisted(() => ({ rows: vi.fn(), summary: vi.fn(), schema: vi.fn() }))
 vi.mock('@/api/services/generalization', () => ({
-  useGeneralizationApi: () => ({ getDocumentRows: mocks.rows }),
+  useGeneralizationApi: () => ({ getDocumentRows: mocks.rows, getDocumentSummary: mocks.summary }),
 }))
 vi.mock('@/api/services/sys-table', () => ({
   useTableApi: () => ({ queryRuntimeTableByCode: mocks.schema }),
@@ -95,6 +95,9 @@ function render(readonly = false, masterId = 7, layout?: FormLayout) {
   })
 }
 beforeEach(() => {
+  mocks.summary.mockImplementation((_code, _id, relation) => Promise.resolve({
+    success: true, data: { count: 1, amount: relation === 1 ? '2.10' : '0.20' },
+  }))
   mocks.schema.mockResolvedValue({ success: true, data: { table_fields: [field] } })
   mocks.rows.mockImplementation((_code, _id, relation) =>
     Promise.resolve({
@@ -115,7 +118,7 @@ describe('通用单据明细', () => {
     wrapper.vm.locate(2, '9007199254740992')
     await flushPromises()
     expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(1)
-    wrapper.vm.locate(2, '9007199254740993')
+    wrapper.vm.locate(2, '9007199254740993', 1)
     await flushPromises()
     expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(2)
     expect(wrapper.find('tr[data-line-id="9007199254740993"]').exists()).toBe(true)
@@ -126,6 +129,7 @@ describe('通用单据明细', () => {
     wrapper.unmount()
   })
   it('按关联定位但不自动填入空行，仅开放允许新增且未锁定的明细', async () => {
+    mocks.summary.mockResolvedValue({ success: true, data: { count: 0, amount: '0' } })
     mocks.rows.mockResolvedValue({ success: true, data: [] })
     const wrapper = render(true)
     await wrapper.setProps({
@@ -148,8 +152,9 @@ describe('通用单据明细', () => {
     wrapper.unmount()
   })
   it('仅定位已加载的明细，区分空明细、未知页签和读取失败', async () => {
+    mocks.summary.mockResolvedValueOnce({ success: true, data: { count: 1, amount: '1.20' } })
+      .mockResolvedValueOnce({ success: true, data: { count: 0, amount: '0' } })
     mocks.rows.mockResolvedValueOnce({ success: true, data: [{ id: 9, amount: '1.20' }] })
-      .mockResolvedValueOnce({ success: true, data: [] })
     const wrapper = render(true)
     expect(wrapper.vm.visibleLines).toBeUndefined()
     await flushPromises()
@@ -161,7 +166,7 @@ describe('通用单据明细', () => {
     wrapper.vm.locate(99)
     await flushPromises()
     expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(2)
-    mocks.rows.mockRejectedValueOnce(new Error('读取失败'))
+    mocks.summary.mockRejectedValueOnce(new Error('读取失败'))
     await wrapper.setProps({ masterId: 10 })
     await flushPromises()
     expect(wrapper.vm.visibleLines).toBeUndefined()
@@ -233,11 +238,18 @@ describe('通用单据明细', () => {
       { ...field, id: 4, field_code: 'item', field_name: '项目', field_type: SysTableFieldType.VARCHAR },
       { ...field, id: 5, field_code: 'secret', field_name: '内部', detail_visible: false },
     ] } })
-    mocks.rows.mockResolvedValueOnce({ success: true, data: Array.from({ length: 25 }, (_, n) => ({
+    const lines = Array.from({ length: 25 }, (_, n) => ({
       id: 101 + n, amount: '0.10', item: n % 2 ? 'East' : 'West', secret: 'private',
-    })) })
+    }))
+    mocks.summary.mockResolvedValueOnce({ success: true, data: { count: 25, amount: '2.50' } })
+    mocks.rows.mockImplementation((_code, _id, relation, _menu, _scene, page) => Promise.resolve({
+      success: true,
+      data: relation === 2 ? [{ id: 20 }] : page ? lines.slice((page - 1) * 10, page * 10) : lines,
+    }))
     const wrapper = render(true)
     await flushPromises()
+    expect(mocks.rows).toHaveBeenCalledTimes(1)
+    expect(mocks.rows).toHaveBeenLastCalledWith('orders', 7, 1, 44, 'detail', 1)
     expect(wrapper.findAll('tbody tr')).toHaveLength(10)
     expect(wrapper.get('.document-totals b').text()).toBe('2.50')
     const pager = () => wrapper.findComponent({ name: 'QPagination' })
@@ -246,6 +258,7 @@ describe('通用单据明细', () => {
     await flushPromises()
     expect(wrapper.get('tbody tr').attributes('data-line-id')).toBe('111')
     await wrapper.get('input').setValue(' east ')
+    await flushPromises()
     expect(pager().props('modelValue')).toBe(1)
     expect(wrapper.get('tbody .line-number').text()).toBe('2')
     expect(wrapper.findAll('tfoot b').map(n => n.text())).toEqual(['1.20', '2.50'])
@@ -266,11 +279,39 @@ describe('通用单据明细', () => {
     expect(wrapper.get('input').element.value).toBe('')
     expect(pager().props('modelValue')).toBe(3)
     expect(wrapper.find('[data-line-id="125"]').exists()).toBe(true)
-    expect(mocks.rows).toHaveBeenCalledTimes(2)
+    expect(mocks.rows).toHaveBeenCalledTimes(4)
     await wrapper.setProps({ masterId: 100 })
     await flushPromises()
     expect(wrapper.find('[data-line-id="125"]').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it('未打开的子表仅取摘要，定位直接加载末页，慢响应不覆盖后续页面', async () => {
+    mocks.summary.mockResolvedValueOnce({ success: true, data: { count: 1, amount: '20.80' } })
+      .mockResolvedValueOnce({ success: true, data: { count: 21, amount: '2.10' } })
+    let release!: (value: unknown) => void
+    mocks.rows.mockResolvedValueOnce({ success: true, data: [{ id: 1, amount: '20.80' }] })
+      .mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+      .mockResolvedValueOnce({ success: true, data: [{ id: 321, amount: '0.10' }] })
+    const w = render(true, 7, { columns: 2, tabs: [], sections: [], rules: [
+      { name: '毛利', enabled: true, kind: 'calculate', left_id: 1, right_id: 2, operation: 'subtract', metric: 'amount', scenes: ['detail'] },
+    ] })
+    await flushPromises()
+    expect(w.get('.rule-summary b').text()).toBe('18.70')
+    expect(w.vm.visibleLines?.get(2)?.count).toBe(21)
+    expect(w.vm.fillable.has(2)).toBe(false)
+    expect(mocks.rows).toHaveBeenCalledTimes(1)
+    w.vm.locate(2)
+    await flushPromises()
+    w.vm.locate(2, '321', 21)
+    await flushPromises()
+    expect(mocks.rows).toHaveBeenLastCalledWith('orders', 7, 2, 44, 'detail', 3)
+    release({ success: true, data: [] })
+    await flushPromises()
+    expect(w.get('tbody .line-number').text()).toBe('21')
+    expect(w.get('tfoot b').text()).toBe('2.10')
+    expect(w.get('.rule-summary b').text()).toBe('18.70')
+    w.unmount()
   })
 
   function mixedSchema() {
@@ -395,7 +436,9 @@ describe('通用单据明细', () => {
     create.unmount()
     const detail = render(true)
     await flushPromises()
-    expect(mocks.rows).toHaveBeenCalledWith('orders', 7, 2, 44, 'detail')
+    expect(mocks.summary).toHaveBeenCalledWith('orders', 7, 2, 44)
+    expect(mocks.rows).toHaveBeenCalledTimes(1)
+    expect(mocks.rows).toHaveBeenCalledWith('orders', 7, 1, 44, 'detail', 1)
     expect(detail.get('.document-scroll tbody').text()).toContain('2.10')
     expect(detail.find('input').exists()).toBe(false)
     expect(detail.find('.document-heading button').exists()).toBe(false)

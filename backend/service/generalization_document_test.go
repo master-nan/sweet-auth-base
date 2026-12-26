@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +42,64 @@ func TestGeneralizationSaveDocument(t *testing.T) {
 				fees, err := f.svc.ReadDocumentRows(f.ctx, f.fees, master, false)
 				if err != nil || len(fees) != 0 {
 					t.Fatalf("read fees: rows=%v err=%v", fees, err)
+				}
+			})
+			t.Run("paged_review_keeps_document_totals", func(t *testing.T) {
+				f := newDocumentFixture(t, engine.open(t))
+				f.seedTwoDocuments(t)
+				for _, stmt := range []string{
+					"ALTER TABLE doc_lines ADD COLUMN pieces INT DEFAULT 3",
+					"ALTER TABLE doc_lines ADD COLUMN price NUMERIC(14,4) DEFAULT 0.1250",
+					"ALTER TABLE doc_lines ADD COLUMN amount NUMERIC(14,4) DEFAULT 3.1025",
+					"INSERT INTO doc_lines (id,master_id,label) VALUES (13,20,'other')",
+				} {
+					if err := f.db.Exec(stmt).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+				for i := 0; i < 9; i++ {
+					if err := f.db.Exec("INSERT INTO doc_lines (id,master_id,label) VALUES (?,10,'more')", 14+i).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+				for _, code := range []string{"pieces", "price", "amount"} {
+					f.lines.Table.TableFields = append(f.lines.Table.TableFields, model.SysTableField{
+						FieldCode: code, FieldType: enum.DecimalFieldType, IsUpdateShow: true,
+					})
+				}
+				f.lines.Relation.QuantityField, f.lines.Relation.PriceField = "pieces", "price"
+				master := map[string]any{"id": 10}
+				check := func(amount string) {
+					t.Helper()
+					s, err := f.svc.ReadDocumentSummary(f.ctx, f.lines, master)
+					if err != nil || s.Count != 11 || s.Quantity != "33" {
+						t.Fatalf("summary: %+v %v", s, err)
+					}
+					if s.Amount == amount {
+						return
+					}
+					got, valid := new(big.Rat).SetString(s.Amount)
+					want, ok := new(big.Rat).SetString(amount)
+					if !valid || !ok || got.Cmp(want) != 0 {
+						t.Fatalf("amount: %q, want %q", s.Amount, amount)
+					}
+				}
+				check("4.125")
+				f.lines.Relation.AmountField = "amount"
+				check("34.1275")
+				no := false
+				f.lines.Table.TableFields[len(f.lines.Table.TableFields)-1].DetailVisible = &no
+				check("")
+				rows, err := f.svc.ReadDocumentPage(f.ctx, f.lines, master, 2)
+				if err != nil || len(rows) != 1 || rows[0]["label"] != "more" || rows[0]["amount"] != nil {
+					t.Fatalf("last page: %v %v", rows, err)
+				}
+				if _, err := f.svc.ReadDocumentPage(f.ctx, f.lines, master, 0); err == nil {
+					t.Fatal("invalid page accepted")
+				}
+				empty, err := f.svc.ReadDocumentSummary(f.ctx, f.lines, map[string]any{"id": 999})
+				if err != nil || empty.Count != 0 || empty.Quantity != "0" {
+					t.Fatalf("empty summary: %+v %v", empty, err)
 				}
 			})
 			t.Run("commits_multiple_sections", func(t *testing.T) {

@@ -70,14 +70,14 @@
                     <span v-if="row.label">{{ row.label }}</span>
                     <span v-if="row.tab" class="record-id">#{{ row.row_id }}</span>
                     <q-btn
-                      v-if="row.relation_id && row.action !== 'delete' && rows?.get(row.relation_id)?.has(row.row_id)"
+                      v-if="row.relation_id && row.action !== 'delete' && canLocate(row.relation_id, row.row_id, row.position)"
                       flat
                       dense
                       no-caps
                       color="primary"
                       icon="my_location"
                       :label="t('history.locate')"
-                      @click="locate(row.relation_id, row.row_id)"
+                      @click="locate(row.relation_id, row.row_id, row.position)"
                     />
                   </div>
                 </th>
@@ -145,8 +145,9 @@ const props = defineProps<{
   masterId: number
   menuId?: number
   rows?: ReadonlyMap<number, ReadonlySet<string>> | undefined
+  lines?: ReadonlyMap<number, { count: number }> | undefined
 }>()
-const emit = defineEmits<{ locate: [relation: number, id: string] }>()
+const emit = defineEmits<{ locate: [relation: number, id: string, position?: number] }>()
 const { t } = useI18n()
 const api = useGeneralizationApi()
 const sides = ['before', 'after'] as const
@@ -157,7 +158,7 @@ const loading = ref(false)
 const failed = ref(false)
 const next = ref<string>()
 let request = 0
-let target: { relation: number; id: string } | undefined
+let target: { relation: number; id: string; position: number | undefined } | undefined
 
 function show(scope?: HistoryLine) {
   if (scope && !props.rows?.get(scope.relationId)?.has(scope.rowId)) return
@@ -174,8 +175,13 @@ watch(() => line.value && props.rows?.get(line.value.relationId)?.has(line.value
 })
 onBeforeUnmount(() => { request++ })
 
-function locate(relation: number, id: string) {
-  target = { relation, id }
+function canLocate(relation: number, id: string, position?: number) {
+  return props.rows?.get(relation)?.has(id) ||
+    (!!position && position > 0 && position <= (props.lines?.get(relation)?.count ?? 0))
+}
+
+function locate(relation: number, id: string, position?: number) {
+  target = { relation, id, position }
   open.value = false
 }
 
@@ -183,7 +189,9 @@ function locate(relation: number, id: string) {
 function afterHide() {
   const row = target
   target = undefined
-  if (row && props.rows?.get(row.relation)?.has(row.id)) emit('locate', row.relation, row.id)
+  if (!row || !canLocate(row.relation, row.id, row.position)) return
+  if (row.position) emit('locate', row.relation, row.id, row.position)
+  else emit('locate', row.relation, row.id)
 }
 
 watch([() => props.tableCode, () => props.masterId, () => props.menuId], () => {

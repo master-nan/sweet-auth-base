@@ -30,6 +30,7 @@
 - [从履历定位明细](user-guide/LowCodeManual.md#44-从履历定位明细)：从操作记录定位当前详情中对应的子表行。
 - [分页核对明细](user-guide/LowCodeManual.md#45-分页核对明细)：按当前子表的显示值检索，区分匹配合计与整张子表合计。
 - [从明细反查履历](user-guide/LowCodeManual.md#46-从明细反查履历)：只看一笔明细的前后值，或切回同次保存的全部可见变更。
+- [大单据按需加载](user-guide/LowCodeManual.md#47-大单据按需加载)：用 1,004 行收入核对末页、整单毛利和跨页定位。
 - [字段类型指南](user-guide/FieldTypeGuide.md)：Storage Type、Logical Type、Input Type和Display Format。
 - [字段联动配置](user-guide/LinkageConfig.md)：关联选择、级联和联动过滤。
 - [数据权限操作手册](user-guide/DataPermissionUserGuide.md)：资源、归属、策略、授权和验证。

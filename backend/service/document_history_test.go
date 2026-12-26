@@ -218,6 +218,10 @@ func TestDocumentHistoryRechecksRowPermissions(t *testing.T) {
 	if err != nil || len(p.Items) != 1 || len(p.Items[0].Changes) != 2 || p.Items[0].Changes[1].Label != "visible" {
 		t.Fatalf("filtered lines: %+v %v", p, err)
 	}
+	summary, err := f.svc.ReadDocumentSummary(f.ctx, f.lines, map[string]any{"id": id})
+	if err != nil || summary.Count != 1 || summary.Amount != "1.0" && summary.Amount != "1" || p.Items[0].Changes[1].Position != 1 {
+		t.Fatalf("summary and location must exclude hidden rows: %+v %+v %v", summary, p, err)
+	}
 	var hiddenID int
 	if err := f.db.Table("doc_lines").Select("id").Where("label = ?", "hidden").Scan(&hiddenID).Error; err != nil {
 		t.Fatal(err)

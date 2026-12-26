@@ -13,6 +13,7 @@ import (
 	myerrors "backend/internal/errors"
 	"backend/internal/security"
 	"backend/model"
+	"backend/repository"
 	"backend/repository/util"
 	"gorm.io/gorm"
 )
@@ -138,6 +139,7 @@ type historyEvent struct {
 }
 
 type historyRow struct {
+	Position   int                 `json:"position,omitempty"`
 	RelationID int                 `json:"relation_id,omitempty"`
 	Transition string              `json:"transition,omitempty"`
 	Tab        string              `json:"tab"`
@@ -154,9 +156,10 @@ type historyFieldValue struct {
 }
 
 type historyScope struct {
-	section DocumentSection
-	fields  map[string]model.SysTableField
-	allowed map[int]bool
+	positions map[int]int
+	section   DocumentSection
+	fields    map[string]model.SysTableField
+	allowed   map[int]bool
 }
 
 func newHistoryScope(section DocumentSection) historyScope {
@@ -176,6 +179,9 @@ func (scope historyScope) project(row storedRowChange) historyRow {
 		return historyRow{}
 	}
 	out := historyRow{RelationID: rel.Id, Tab: rel.DocumentTab, RowID: row.RowID, Action: row.Action, Transition: row.Transition}
+	if row.Action != "delete" {
+		out.Position = scope.positions[row.RowID]
+	}
 	if label := row.Label; label != nil && label.After != nil {
 		if f, ok := scope.fields[label.Code]; ok && f.Id == label.ID {
 			out.Label = *label.After
@@ -206,18 +212,30 @@ func (gs *GeneralizationService) historyScopeForLines(ctx context.Context, secti
 	if execution == nil || execution.Validate() != nil {
 		return historyScope{}, myerrors.ErrDataPermissionRuntimeFailed
 	}
-	switch execution.Mode() {
-	case datapermission.AdapterExecutionModeAllowAll, datapermission.AdapterExecutionModeNotApplicable:
-		return newHistoryScope(section), nil
-	case datapermission.AdapterExecutionModeDenyAll:
+	if execution.Mode() == datapermission.AdapterExecutionModeDenyAll {
 		return historyScope{}, nil
 	}
 	rel := section.Relation
 	key := master[rel.ReferenceKey]
+	scope := newHistoryScope(section)
+	if key != nil && key != "" {
+		repo, ok := gs.generalizationRepo.(repository.DocumentRepository)
+		if !ok {
+			return historyScope{}, myerrors.ErrDataPermissionRuntimeFailed
+		}
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+		scope.positions, err = repo.DocumentPositions(ctx, section.Table, rel.ForeignKey, key, access, ids)
+		if err != nil {
+			return historyScope{}, err
+		}
+	}
+	if execution.Mode() == datapermission.AdapterExecutionModeAllowAll || execution.Mode() == datapermission.AdapterExecutionModeNotApplicable {
+		return scope, nil
+	}
 	if key == nil || key == "" {
 		return historyScope{}, nil
 	}
-	scope := newHistoryScope(section)
 	scope.allowed = map[int]bool{}
 	for len(ids) > 0 {
 		size := min(len(ids), 500)
@@ -260,6 +278,10 @@ func (gs *GeneralizationService) DocumentHistory(ctx context.Context, table mode
 	}
 	rows := make([]documentChanges, len(entries))
 	lines := map[int][]int{}
+	relations := make(map[int]model.SysTableRelation, len(table.TableRelations))
+	for _, rel := range table.TableRelations {
+		relations[rel.Id] = rel
+	}
 	for i, entry := range entries {
 		if err := json.Unmarshal([]byte(entry.Payload), &rows[i]); err != nil {
 			return page, err
@@ -272,7 +294,8 @@ func (gs *GeneralizationService) DocumentHistory(ctx context.Context, table mode
 			})
 		}
 		for _, row := range rows[i] {
-			if row.RelationID != 0 {
+			if rel, ok := relations[row.RelationID]; ok && rel.RelatedTableId == row.TableID &&
+				rel.ForeignKey == row.ForeignKey && rel.ReferenceKey == row.ReferenceKey {
 				lines[row.RelationID] = append(lines[row.RelationID], row.RowID)
 			}
 		}

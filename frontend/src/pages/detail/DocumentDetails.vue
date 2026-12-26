@@ -6,7 +6,7 @@
     <header class="document-heading">
       <h3><q-icon name="table_rows" />{{ t('document.details') }}</h3>
       <q-input
-        v-if="readonly && activeGroup && activeGroup.lines.length > 1"
+        v-if="readonly && activeGroup && lineCount(activeGroup) > 1"
         v-model="query"
         class="line-search"
         outlined dense clearable
@@ -45,7 +45,7 @@
           :name="group.relation.id"
           :label="group.relation.document_tab"
           :aria-label="group.relation.document_tab"
-        ><q-badge class="tab-count">{{ group.lines.length }}</q-badge></q-tab>
+        ><q-badge class="tab-count">{{ lineCount(group) }}</q-badge></q-tab>
       </q-tabs>
       <section
         v-for="group in renderedSections"
@@ -56,7 +56,12 @@
         data-document-section
         @document-invalid="active = group.relation.id"
       >
-        <q-markup-table flat square dense separator="horizontal" class="document-scroll" :aria-label="group.relation.document_tab">
+        <q-linear-progress v-if="loadingPage" indeterminate />
+        <q-banner v-else-if="pageError" dense class="text-negative">
+          {{ pageError }}
+          <q-btn flat dense icon="refresh" :aria-label="t('ui.refresh')" @click="reload++" />
+        </q-banner>
+        <q-markup-table v-else flat square dense separator="horizontal" class="document-scroll" :aria-label="group.relation.document_tab">
             <thead>
               <tr>
                 <th scope="col" class="line-number">#</th>
@@ -146,7 +151,7 @@
             </tr>
           </tfoot>
         </q-markup-table>
-        <div v-if="readonly && pages > 1" class="line-pager">
+        <div v-if="readonly && !pageError && pages > 1" class="line-pager">
           <q-pagination v-model="page" :max="pages" :max-pages="5" direction-links color="primary" />
         </div>
       </section>
@@ -162,7 +167,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useGeneralizationApi } from '@/api/services/generalization'
+import { useGeneralizationApi, type DocumentSummary } from '@/api/services/generalization'
 import { useTableApi, type FormLayout, type TableField, type TableRelation } from '@/api/services/sys-table'
 import DynamicFormDialog from '@/components/FormDialog/DynamicFormDialog.vue'
 import { useUserStore } from '@/stores/user'
@@ -183,7 +188,7 @@ import {
 } from './document-lines'
 import { activeLocks, applyLineDefaults, runDocumentRules, visibleTotals, type FieldOptions } from './document-rules'
 import { compareLines } from './revision'
-import { useDocumentReview } from './document-review'
+import { pageSize, useDocumentReview } from './document-review'
 
 const emit = defineEmits<{ history: [line: HistoryLine] }>()
 const props = defineProps<{
@@ -228,13 +233,21 @@ const tabs = computed(() =>
   }),
 )
 type Group = (typeof tabs.value)[number] &
-  LineDraft & { fields: TableField[]; formats: Record<string, ReturnType<typeof buildColumnFormat>>; hasInsertField: boolean }
+  LineDraft & {
+    fields: TableField[]
+    formats: Record<string, ReturnType<typeof buildColumnFormat>>
+    hasInsertField: boolean
+    summary: DocumentSummary | undefined
+    loadedPage: number
+  }
+const lineCount = (group: Group) => group.summary?.count ?? group.lines.length
 const groups = ref<Group[]>([]),
   active = ref(0),
   ready = ref(false),
   failure = ref(''),
   reload = ref(0)
 let nextKey = 0
+let pendingRow: { relation: number; rowId: string } | undefined
 const host = ref<HTMLElement>()
 const persistedScene = (group: { update: boolean }): 'detail' | 'update' =>
   props.readonly || !group.update ? 'detail' : 'update'
@@ -259,15 +272,15 @@ const reviewGroup = computed(() => props.readonly ? activeGroup.value : undefine
 const renderedSections = computed(() => props.readonly
   ? sections.value.filter(g => g.relation.id === active.value)
   : sections.value)
-const { query, rows, count, page, pages, matchedTotals, reset, reveal } = useDocumentReview(reviewGroup, display)
+const { query, rows, count, page, pages, matchedTotals, reset, reveal, searching } = useDocumentReview(reviewGroup, display)
 const subtotal = computed(() => activeGroup.value && visibleTotals(activeGroup.value))
 const totals = computed(() => {
   if (!activeGroup.value || !subtotal.value) return []
-  const all = { ...subtotal.value, matched: false, label: t('document.lines', { count: activeGroup.value.lines.length }) }
+  const all = { ...subtotal.value, matched: false, label: t('document.lines', { count: lineCount(activeGroup.value) }) }
   if (!matchedTotals.value) return [all]
   return [
     { ...matchedTotals.value, matched: true, label: t('document.matchCount', { count: count.value }) },
-    { ...all, label: t('document.allCount', { count: activeGroup.value.lines.length }) },
+    { ...all, label: t('document.allCount', { count: lineCount(activeGroup.value) }) },
   ]
 })
 watch(
@@ -278,22 +291,25 @@ watch(
       stale = true
     })
     ready.value = false
+    pendingRow = undefined
     reset()
     failure.value = ''
     groups.value = []
     try {
       const result = await Promise.all(
         items.map(async (item) => {
-          const [schema, records] = await Promise.all([
+          const [schema, records, summary] = await Promise.all([
             meta.queryRuntimeTableByCode(item.code),
-            id ? api.getDocumentRows(code, id, item.relation.id, menuId, persistedScene(item)) : null,
+            id && !props.readonly ? api.getDocumentRows(code, id, item.relation.id, menuId, persistedScene(item)) : null,
+            id && props.readonly ? api.getDocumentSummary(code, id, item.relation.id, menuId) : null,
           ])
           if (
             !schema.success ||
             !schema.data ||
-            (records && (!records.success || !Array.isArray(records.data)))
+            (records && (!records.success || !Array.isArray(records.data))) ||
+            (summary && (!summary.success || !summary.data || !Number.isSafeInteger(summary.data.count) || summary.data.count < 0))
           )
-            throw new Error(records?.message || schema.message || t('document.failed'))
+            throw new Error(summary?.message || records?.message || schema.message || t('document.failed'))
           const scenes: FieldScene[] = []
           if (!props.readonly && item.create) scenes.push('insert')
           if (id || props.readonly) scenes.push(persistedScene(item))
@@ -304,16 +320,9 @@ watch(
           const rows = records?.data || []
           const dicts = [...new Set(fields.map((f) => f.dict_code).filter(Boolean))]
           if (dicts.length) await dict.loadDicts(dicts)
-          const relationLookups = await hydrateRelationLookups(
-            fields.filter(f => fieldAccess(f, persistedScene(item)) !== 'hidden'), rows, {}, item.menuId,
-          )
-          const formats = Object.fromEntries(fields.map(field => [
-            field.field_code, buildColumnFormat(field, { getDictLabel: dict.getDictLabel, relationLookups }),
-          ]))
-          const draft = props.readonly
-            ? { lines: rows.map(data => ({ key: String(data.id), data })), originals: {} }
-            : draftLines(rows)
-          return { ...item, fields, formats, hasInsertField, ...draft }
+          const formats = props.readonly ? {} : await formatsFor(fields, rows, item.menuId, persistedScene(item))
+          return { ...item, fields, formats, hasInsertField, ...draftLines(rows),
+            summary: summary?.data, loadedPage: -1 }
         }),
       )
       if (stale) return
@@ -327,6 +336,47 @@ watch(
   },
   { immediate: true },
 )
+
+async function formatsFor(fields: TableField[], data: Record<string, any>[], menuId: number, scene: FieldScene) {
+  const relationLookups = await hydrateRelationLookups(
+    fields.filter(f => fieldAccess(f, scene) !== 'hidden'), data, {}, menuId,
+  )
+  return Object.fromEntries(fields.map(field => [
+    field.field_code, buildColumnFormat(field, { getDictLabel: dict.getDictLabel, relationLookups }),
+  ]))
+}
+
+const loadingPage = ref(false)
+const pageError = ref('')
+const selected = computed(() => ready.value && props.readonly
+  ? groups.value.find(g => g.relation.id === active.value) : undefined)
+watch([selected, page, searching], async ([group, number, search], _, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  pageError.value = ''
+  loadingPage.value = false
+  if (!group?.summary?.count) return
+  // Display-value search includes dictionary and relation captions, not raw codes.
+  // Load only the requested tab in full when a cross-page search actually starts.
+  if (group.loadedPage === 0 || (!search && group.loadedPage === number)) return
+  loadingPage.value = true
+  try {
+    const result = await api.getDocumentRows(props.tableCode, props.masterId, group.relation.id, props.menuId, 'detail', search ? undefined : number)
+    if (stale) return
+    if (!result.success || !Array.isArray(result.data)) throw new Error(result.message || t('document.failed'))
+    const expected = search ? group.summary.count : Math.min(pageSize, group.summary.count - (number - 1) * pageSize)
+    if (result.data.length !== expected) throw new Error(t('document.refreshLines'))
+    const formats = await formatsFor(group.fields, result.data, group.menuId, 'detail')
+    if (stale) return
+    group.formats = formats
+    group.lines = result.data.map(data => ({ key: String(data.id), data }))
+    group.loadedPage = search || group.summary.count <= pageSize ? 0 : number
+  } catch (err) {
+    if (!stale) pageError.value = err instanceof Error ? err.message : t('document.failed')
+  } finally {
+    if (!stale) loadingPage.value = false
+  }
+})
 
 const isNumeric = (field: TableField) =>
   [SysTableFieldType.INT, SysTableFieldType.SMALLINT, SysTableFieldType.BIGINT, SysTableFieldType.DECIMAL].includes(field.field_type)
@@ -381,8 +431,8 @@ async function compareLatest() {
   return rows.flat()
 }
 // Readiness only describes tabs the current user has actually loaded.
-const visibleLines = computed(() => ready.value ? new Map(groups.value.map(({ relation, lines }) =>
-  [relation.id, { tab: relation.document_tab || '', count: lines.length }] as const)) : undefined)
+const visibleLines = computed(() => ready.value ? new Map(groups.value.map(group =>
+  [group.relation.id, { tab: group.relation.document_tab || '', count: lineCount(group) }] as const)) : undefined)
 const visibleRowIds = computed(() => {
   if (!ready.value || !props.readonly) return
   return new Map(groups.value.map(({ relation, lines }) => [
@@ -394,30 +444,38 @@ const visibleRowIds = computed(() => {
     })),
   ] as const))
 })
-function locate(id: number, rowId?: string) {
+function locate(id: number, rowId?: string, position?: number) {
   if (!visibleLines.value?.has(id)) return
-  if (rowId !== undefined && !visibleRowIds.value?.get(id)?.has(rowId)) return
+  if (rowId !== undefined && !visibleRowIds.value?.get(id)?.has(rowId) &&
+    !(position && position > 0 && position <= visibleLines.value.get(id)!.count && /^[1-9][0-9]*$/.test(rowId))) return
   active.value = id
-  if (rowId !== undefined) reveal(rowId)
+  pendingRow = rowId ? { relation: id, rowId } : undefined
+  if (rowId !== undefined) reveal(rowId, position)
   void nextTick(() => {
     if (active.value !== id) return
     if (rowId !== undefined) {
-      const row = host.value?.querySelector<HTMLElement>(
-        `[data-relation-id="${id}"] tr[data-line-id="${rowId}"]`,
-      )
-      row?.focus({ preventScroll: true })
-      row?.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'smooth' })
+      focusPending()
       return
     }
     host.value?.querySelector<HTMLElement>('.document-tabs [aria-selected="true"]')?.focus({ preventScroll: true })
     host.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   })
 }
+function focusPending() {
+  if (!pendingRow || loadingPage.value) return
+  const { relation, rowId: id } = pendingRow
+  pendingRow = undefined
+  if (active.value !== relation || !visibleRowIds.value?.get(relation)?.has(id)) return
+  const row = host.value?.querySelector<HTMLElement>(`tr[data-line-id="${id}"]`)
+  row?.focus({ preventScroll: true })
+  row?.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'smooth' })
+}
+watch(loadingPage, focusPending, { flush: 'post' })
 const fillable = computed(() => {
   const ids = new Set<number>()
   if (!ready.value || !props.readonly || !props.masterData || !props.masterFields) return ids
   for (const group of groups.value) {
-    if (group.lines.length || !group.hasInsertField) continue
+    if (lineCount(group) || !group.hasInsertField) continue
     const id = group.relation.id
     if (!activeLocks(rules.value, id, props.masterFields, props.masterData, props.masterData, 'update').length)
       ids.add(id)
@@ -447,6 +505,9 @@ defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, vi
   border-top: 8px solid var(--app-surface-muted);
   box-shadow: inset 0 1px var(--app-border);
   color: var(--app-text-strong);
+}
+.document-details.is-readonly:not(:has(.line-pager)) {
+  padding-bottom: 68px;
 }
 .document-heading {
   min-height: 52px;
@@ -552,6 +613,8 @@ defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, vi
 }
 .line-history {
   min-width: 44px;
+  width: max-content;
+  :deep(.q-btn__content) { flex-wrap: nowrap; }
   font-size: 13px;
   color: var(--app-text-strong);
   :deep(.q-icon) { margin-inline-start: 4px; font-size: 16px; color: var(--q-primary); }
@@ -589,6 +652,7 @@ defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, vi
   color: var(--app-text-strong);
 }
 @media (max-width: 600px) {
+  .document-tabs :deep(.q-tab) { padding-inline: 8px; }
   .line-pager {
     justify-content: center;
     padding-inline-end: 42px;

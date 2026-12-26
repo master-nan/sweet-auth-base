@@ -263,24 +263,70 @@ func (g *GeneralizationRepositoryImpl) DocumentRowCount(ctx context.Context, tab
 }
 
 func (g *GeneralizationRepositoryImpl) DocumentRows(ctx context.Context, table model.SysTable, key string, value interface{}, permission repository.GeneralizationPermission) ([]map[string]interface{}, error) {
-	return g.documentRows(ctx, table, key, value, permission, -1)
+	return g.DocumentPage(ctx, table, key, value, permission, 0, -1)
 }
 
 func (g *GeneralizationRepositoryImpl) ExportDocumentRows(ctx context.Context, table model.SysTable, key string, values []any, permission repository.GeneralizationPermission, limit int) ([]map[string]any, error) {
-	return g.documentRows(ctx, table, key, values, permission, limit)
+	return g.DocumentPage(ctx, table, key, values, permission, 0, limit)
 }
 
-func (g *GeneralizationRepositoryImpl) documentRows(ctx context.Context, table model.SysTable, key string, value any, permission repository.GeneralizationPermission, limit int) ([]map[string]any, error) {
-	query, err := util.ApplyGeneralizationPermission(activeRowQuery(g.db.WithContext(ctx).Table(table.TableCode), table), permission, table)
+func (g *GeneralizationRepositoryImpl) documentQuery(ctx context.Context, table model.SysTable, key string, value any, permission repository.GeneralizationPermission) (*gorm.DB, error) {
+	base := activeRowQuery(g.db.WithContext(ctx).Table(table.TableCode), table).Where(map[string]any{key: value})
+	return util.ApplyGeneralizationPermission(base, permission, table)
+}
+
+func (g *GeneralizationRepositoryImpl) DocumentPage(ctx context.Context, table model.SysTable, key string, value any, permission repository.GeneralizationPermission, offset, limit int) ([]map[string]any, error) {
+	query, err := g.documentQuery(ctx, table, key, value, permission)
 	if err != nil {
 		return nil, err
 	}
 	rows := []map[string]interface{}{}
-	err = query.Select(strings.Join(detailSelectParts(table), ",")).Where(map[string]interface{}{key: value}).Order("id ASC").Limit(limit).Find(&rows).Error
+	err = query.Select(strings.Join(detailSelectParts(table), ",")).Order("id ASC").Offset(offset).Limit(limit).Find(&rows).Error
 	for i := range rows {
 		rows[i] = normalizeGeneralizationRecord(rows[i])
 	}
 	return rows, err
+}
+
+func (g *GeneralizationRepositoryImpl) DocumentSummary(ctx context.Context, table model.SysTable, rel model.SysTableRelation, value any, permission repository.GeneralizationPermission) (repository.DocumentSummary, error) {
+	var summary repository.DocumentSummary
+	query, err := g.documentQuery(ctx, table, rel.ForeignKey, value, permission)
+	if err != nil {
+		return summary, err
+	}
+	// Use exact NUMERIC before multiplication (including integer columns), and
+	// return decimal text rather than routing the result through a JS number.
+	number := func(code string) string { return "CAST(" + util.QuoteIdentifier(code) + " AS numeric)" }
+	total := func(expr string) string { return "CAST(COALESCE(SUM(" + expr + "), 0) AS text)" }
+	parts := []string{"COUNT(*) AS count"}
+	if rel.QuantityField != "" {
+		parts = append(parts, total(number(rel.QuantityField))+" AS quantity")
+	}
+	if rel.AmountField != "" {
+		parts = append(parts, total(number(rel.AmountField))+" AS amount")
+	} else if rel.QuantityField != "" && rel.PriceField != "" {
+		parts = append(parts, total(number(rel.QuantityField)+" * "+number(rel.PriceField))+" AS amount")
+	}
+	err = query.Select(strings.Join(parts, ",")).Scan(&summary).Error
+	return summary, err
+}
+
+func (g *GeneralizationRepositoryImpl) DocumentPositions(ctx context.Context, table model.SysTable, key string, value any, permission repository.GeneralizationPermission, ids []int) (map[int]int, error) {
+	query, err := g.documentQuery(ctx, table, key, value, permission)
+	if err != nil {
+		return nil, err
+	}
+	// Number the authorized document first, then select only IDs on this history page.
+	ranked := query.Select("id, ROW_NUMBER() OVER (ORDER BY id) AS position")
+	var rows []struct{ ID, Position int }
+	if err := g.db.WithContext(ctx).Table("(?) AS ranked", ranked).Where("id IN ?", ids).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	positions := make(map[int]int, len(rows))
+	for _, row := range rows {
+		positions[row.ID] = row.Position
+	}
+	return positions, nil
 }
 
 func (g *GeneralizationRepositoryImpl) LockDocumentRow(ctx context.Context, table model.SysTable, id int, match map[string]interface{}, permission repository.GeneralizationPermission) (map[string]interface{}, error) {
