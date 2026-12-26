@@ -304,6 +304,8 @@ export default {
   },
   history: {
     locate: '定位明细',
+    rowAction: '查看{tab}第 {number} 行履历', rowScope: '{tab} · 第 {number} 行',
+    whole: '查看整单履历', searchEarlier: '继续查找更早的变更', noLineChanges: '该行暂无可见的变更',
     title: '操作履历', created: '新建单据', edited: '修改单据', master: '主表',
     create: '新增', update: '修改', delete: '删除', count: '{n} 处变更',
     field: '字段', before: '修改前', after: '修改后', empty: '暂无可见的操作履历',

@@ -81,7 +81,7 @@ func TestDocumentFlowTransaction(t *testing.T) {
 	if _, err = f.save(id, "closed", empty, fee); err == nil || !strings.Contains(err.Error(), "锁定") {
 		t.Fatalf("no lock: %v", err)
 	}
-	page, err := f.svc.DocumentHistory(f.ctx, f.master, id, 0, allowHistory)
+	page, err := f.svc.DocumentHistory(f.ctx, f.master, id, DocumentHistoryQuery{}, allowHistory)
 	if err != nil || len(page.Items) != 3 {
 		t.Fatalf("unexpected history %+v %v", page, err)
 	}

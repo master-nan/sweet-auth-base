@@ -3,7 +3,20 @@ import { assertControlledRuntimePath, followReminder, useGeneralizationApi } fro
 import { reminderRevision, taskRevision } from './queue-refresh'
 
 const post = vi.hoisted(() => vi.fn())
-vi.mock('@/boot/axios', () => ({ instance: { request: vi.fn(), post } }))
+const get = vi.hoisted(() => vi.fn())
+vi.mock('@/boot/axios', () => ({ instance: { request: vi.fn(), post, get } }))
+
+it('sends line identities and cursors as exact strings without caption or display number', async () => {
+  const api = useGeneralizationApi()
+  const scope = { relationId: 7, rowId: '9007199254740993', tab: '收费', number: 26 }
+  get.mockResolvedValue({ data: { success: true, data: { items: [] } } })
+  await api.getDocumentHistory('waybill', 17, 42, '9007199254740995', scope)
+  expect(get.mock.calls[0]?.[1].params).toEqual({
+    view: 'history', menu_id: 42, before: '9007199254740995', relation_id: 7, row_id: scope.rowId,
+  })
+  await api.getDocumentHistory('waybill', 17, 42)
+  expect(get.mock.calls[1]?.[1].params).toEqual({ view: 'history', menu_id: 42 })
+})
 
 describe('controlled runtime action path', () => {
   it('accepts only same-origin admin paths', () => {

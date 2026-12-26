@@ -15,6 +15,7 @@ import { SysTableRelationType } from '@/types/enum'
 const Exact = Decimal.clone({ precision: 100 })
 type Data = Record<string, any>
 export type DocumentLine = { key: string; data: Data }
+export type HistoryLine = { relationId: number; rowId: string; tab: string; number: number }
 export type LineDraft = { lines: DocumentLine[]; originals: Record<number, Data> }
 export const documentRelations = (relations: TableRelation[] = [], layout?: FormLayout) =>
   inLayoutOrder(

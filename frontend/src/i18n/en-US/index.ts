@@ -304,6 +304,8 @@ export default {
   },
   history: {
     locate: 'Locate row',
+    rowAction: 'View history for {tab}, row {number}', rowScope: '{tab} · Row {number}',
+    whole: 'All document changes', searchEarlier: 'Search earlier changes', noLineChanges: 'No visible changes for this row',
     title: 'Change history', created: 'Created document', edited: 'Edited document', master: 'Main record',
     create: 'Added', update: 'Edited', delete: 'Deleted', count: 'Changes: {n}',
     field: 'Field', before: 'Before', after: 'After', empty: 'No visible changes yet',

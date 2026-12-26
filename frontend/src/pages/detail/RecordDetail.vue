@@ -42,6 +42,7 @@
       />
       <document-history
         v-if="source === 'generalization' && !isAudit && record && !loadError"
+        ref="historyPanel"
         :rows="details?.visibleRowIds"
         @locate="(relation, id) => details?.locate(relation, id)"
         :table-code="tableCode"
@@ -174,6 +175,7 @@
       </section>
 
       <document-details v-if="documentTabs.length" ref="details" :key="revision"
+        :show-history="!!historyPanel" @history="line => historyPanel?.openLine(line)"
         :master-fields="tableFields" :master-data="record" :initial-relation="initialRelation"
         :layout="table?.form_layout" :relations="documentTabs" :table-code="tableCode"
         :master-id="recordId" :menu-id="resolveDetailMenuId()" readonly />
@@ -314,6 +316,7 @@ const table = ref<RuntimeTableMetadata | null>(null)
 const documentTabs = computed(() => documentRelations(table.value?.table_relations))
 const workActions = ref<InstanceType<typeof DocumentActions>>()
 const details = ref<InstanceType<typeof DocumentDetails>>()
+const historyPanel = ref<InstanceType<typeof DocumentHistory>>()
 const collapsed = ref(new Set<string>())
 const tableFields = ref<TableField[]>([])
 const relationLookups = ref<Record<string, LookupMap>>({})

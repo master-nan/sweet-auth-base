@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"backend/enum"
@@ -115,6 +116,12 @@ func (gs *GeneralizationService) appendDocumentHistory(ctx context.Context, tx *
 		ID: int(key), TableID: tableID, RecordID: id, Created: created,
 		ActorID: actor.UserID, ActorName: actor.UserName, Payload: string(body),
 	}).Error
+}
+
+type DocumentHistoryQuery struct {
+	Before     int
+	RelationID int
+	RowID      int
 }
 
 type DocumentHistoryPage struct {
@@ -230,15 +237,18 @@ func (gs *GeneralizationService) historyScopeForLines(ctx context.Context, secti
 	return scope, nil
 }
 
-func (gs *GeneralizationService) DocumentHistory(ctx context.Context, table model.SysTable, id, before int, canRead func(string) (bool, error)) (DocumentHistoryPage, error) {
+func (gs *GeneralizationService) DocumentHistory(ctx context.Context, table model.SysTable, id int, filter DocumentHistoryQuery, canRead func(string) (bool, error)) (DocumentHistoryPage, error) {
 	page := DocumentHistoryPage{Items: []historyEvent{}}
+	if filter.Before < 0 || filter.RelationID < 0 || filter.RowID < 0 || (filter.RelationID == 0) != (filter.RowID == 0) {
+		return page, myerrors.ErrParamInvalid
+	}
 	master, err := gs.GetByIdWithDataPermission(ctx, table, id, model.DataPermissionOperationDetail)
 	if err != nil {
 		return page, err
 	}
 	query := gs.permissionRepo.DBWithContext(ctx).Where("table_id = ? AND record_id = ?", table.Id, id)
-	if before > 0 {
-		query = query.Where("id < ?", before)
+	if filter.Before > 0 {
+		query = query.Where("id < ?", filter.Before)
 	}
 	var entries []model.SysDocumentHistory
 	if err := query.Order("id DESC").Limit(historyPageSize + 1).Find(&entries).Error; err != nil {
@@ -253,6 +263,13 @@ func (gs *GeneralizationService) DocumentHistory(ctx context.Context, table mode
 	for i, entry := range entries {
 		if err := json.Unmarshal([]byte(entry.Payload), &rows[i]); err != nil {
 			return page, err
+		}
+		// Keep the document cursor: a batch without this line can still have older matches.
+		// The remaining changes go through the same current permission and field checks.
+		if filter.RelationID != 0 {
+			rows[i] = slices.DeleteFunc(rows[i], func(row storedRowChange) bool {
+				return row.RelationID != filter.RelationID || row.RowID != filter.RowID
+			})
 		}
 		for _, row := range rows[i] {
 			if row.RelationID != 0 {

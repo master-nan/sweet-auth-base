@@ -267,11 +267,23 @@ func (gc *GeneralizationController) DetailByCode(ctx *gin.Context) {
 	}
 	if history {
 		before, parseErr := strconv.Atoi(ctx.DefaultQuery("before", "0"))
-		if _, hasRelation := ctx.GetQuery("relation_id"); hasRelation || parseErr != nil || before < 0 {
+		if parseErr != nil || before < 0 {
 			_ = ctx.Error(myerrors.ErrParamInvalid)
 			return
 		}
-		page, err := gc.generalizationService.DocumentHistory(ctx.Request.Context(), table, id, before, func(childCode string) (bool, error) {
+		filter := service.DocumentHistoryQuery{Before: before}
+		relation, hasRelation := ctx.GetQuery("relation_id")
+		row, hasRow := ctx.GetQuery("row_id")
+		if hasRelation || hasRow {
+			relationID, relationErr := strconv.Atoi(relation)
+			rowID, rowErr := strconv.Atoi(row)
+			if relationErr != nil || rowErr != nil || relationID <= 0 || rowID <= 0 {
+				_ = ctx.Error(myerrors.ErrParamInvalid)
+				return
+			}
+			filter.RelationID, filter.RowID = relationID, rowID
+		}
+		page, err := gc.generalizationService.DocumentHistory(ctx.Request.Context(), table, id, filter, func(childCode string) (bool, error) {
 			_, err := gc.resolveLowCodeMenuIdByActions(ctx, childCode, enum.ButtonActionDetail, enum.ButtonActionUpdate)
 			if err == myerrors.ErrPermissionDenied {
 				return false, nil

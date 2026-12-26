@@ -6,7 +6,7 @@
     color="primary"
     icon="history"
     :label="t('history.title')"
-    @click="open = true"
+    @click="show()"
   />
   <q-dialog v-model="open" position="right" :aria-label="t('history.title')" @hide="afterHide">
     <q-card flat square class="history-panel">
@@ -35,6 +35,10 @@
           @click="open = false"
         />
       </header>
+      <div v-if="line" class="history-scope">
+        <strong>{{ t('history.rowScope', { tab: line.tab, number: line.number }) }}</strong>
+        <q-btn flat dense no-caps color="primary" icon="list" :label="t('history.whole')" @click="show()" />
+      </div>
       <div class="history-scroll" :aria-busy="loading">
         <details v-for="(event, i) in events" :key="event.id" :open="i === 0" class="event">
           <summary>
@@ -120,10 +124,10 @@
             no-caps
             icon="expand_more"
             color="primary"
-            :label="t('history.earlier')"
+            :label="line && !events.length ? t('history.searchEarlier') : t('history.earlier')"
             @click="load(next)"
           />
-          <template v-else-if="!events.length">{{ t('history.empty') }}</template>
+          <template v-else-if="!events.length">{{ line ? t('history.noLineChanges') : t('history.empty') }}</template>
         </div>
       </div>
     </q-card>
@@ -131,9 +135,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useGeneralizationApi, type DocumentHistoryEvent } from '@/api/services/generalization'
+import type { HistoryLine } from './document-lines'
 
 const props = defineProps<{
   tableCode: string
@@ -146,12 +151,28 @@ const { t } = useI18n()
 const api = useGeneralizationApi()
 const sides = ['before', 'after'] as const
 const open = ref(false)
+const line = ref<HistoryLine>()
 const events = ref<DocumentHistoryEvent[]>([])
 const loading = ref(false)
 const failed = ref(false)
 const next = ref<string>()
 let request = 0
 let target: { relation: number; id: string } | undefined
+
+function show(scope?: HistoryLine) {
+  if (scope && !props.rows?.get(scope.relationId)?.has(scope.rowId)) return
+  target = undefined
+  line.value = scope
+  if (open.value) void load()
+  else open.value = true
+}
+
+defineExpose({ openLine: show })
+
+watch(() => line.value && props.rows?.get(line.value.relationId)?.has(line.value.rowId), (visible) => {
+  if (line.value && !visible) open.value = false
+})
+onBeforeUnmount(() => { request++ })
 
 function locate(relation: number, id: string) {
   target = { relation, id }
@@ -167,6 +188,7 @@ function afterHide() {
 
 watch([() => props.tableCode, () => props.masterId, () => props.menuId], () => {
   target = undefined
+  if (line.value) open.value = false
 })
 
 function clear() {
@@ -179,23 +201,41 @@ function clear() {
 
 watch([open, () => props.tableCode, () => props.masterId, () => props.menuId], () => {
   if (open.value) void load()
-  else clear()
+  else {
+    line.value = undefined
+    clear()
+  }
 })
 
+// A document cursor can cross many saves that did not touch the selected line.
+const maxLineBatches = 4
 async function load(before?: string) {
   if (!before) clear()
   const current = ++request
   loading.value = true
   failed.value = false
   try {
-    const res = await api.getDocumentHistory(props.tableCode, props.masterId, props.menuId, before)
-    if (request !== current) return
-    if (!res.success || !res.data) {
-      failed.value = true
-      return
+    const scope = line.value
+    let cursor = before
+    for (let i = 0; i < maxLineBatches; i++) {
+      const res = await api.getDocumentHistory(props.tableCode, props.masterId, props.menuId, cursor, scope)
+      if (request !== current) return
+      if (!res.success || !res.data || (cursor && res.data.next === cursor)) {
+        failed.value = true
+        return
+      }
+      // An older server may still return the entire save.
+      const matches = scope ? res.data.items.flatMap(event => {
+        const changes = event.changes.filter(row =>
+          row.relation_id === scope.relationId && row.row_id === scope.rowId,
+        )
+        return changes.length ? [{ ...event, changes }] : []
+      }) : res.data.items
+      events.value.push(...matches)
+      next.value = res.data.next
+      if (!scope || matches.length || !next.value) return
+      cursor = next.value
     }
-    events.value.push(...res.data.items)
-    next.value = res.data.next
   } catch {
     if (request === current) failed.value = true
   } finally {
@@ -241,6 +281,18 @@ time,
   color: color-mix(in srgb, var(--app-text-strong) 35%, var(--app-text-muted));
   font-size: 12px;
   font-weight: normal;
+}
+.history-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 16px;
+  background: var(--app-surface-muted);
+  border-bottom: 1px solid var(--app-border);
+  overflow-wrap: anywhere;
+  strong { font-weight: 600; }
 }
 .history-scroll {
   overflow: auto;

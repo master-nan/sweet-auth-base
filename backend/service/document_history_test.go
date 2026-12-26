@@ -25,7 +25,7 @@ func TestDocumentHistoryTracksSavedValuesAndCurrentVisibility(t *testing.T) {
 	}
 	read := func(allow func(string) (bool, error)) []historyEvent {
 		t.Helper()
-		p, err := f.svc.DocumentHistory(f.ctx, f.master, id, 0, allow)
+		p, err := f.svc.DocumentHistory(f.ctx, f.master, id, DocumentHistoryQuery{}, allow)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,6 +86,57 @@ func TestDocumentHistoryTracksSavedValuesAndCurrentVisibility(t *testing.T) {
 	}
 }
 
+func TestDocumentHistoryLineScopeAndCursor(t *testing.T) {
+	f := ruleFixture(t)
+	f.master.FormLayout = nil
+	for _, sql := range []string{
+		"INSERT INTO doc_masters VALUES (10, 'first')",
+		"INSERT INTO doc_lines VALUES (11, 10, 'one', '1.00'), (12, 10, 'two', '2.00')",
+		"INSERT INTO doc_fees VALUES (11, 10, 'another tab', '1.00')",
+	} {
+		if err := f.db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	change := func(id int, label string) request.DocumentUpdate {
+		return request.DocumentUpdate{ID: id, Data: map[string]any{"label": label}}
+	}
+	_, err := f.save(10, "changed",
+		request.DocumentChanges{Updated: []request.DocumentUpdate{change(11, "match"), change(12, "other")}},
+		request.DocumentChanges{Updated: []request.DocumentUpdate{change(11, "same id")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < historyPageSize; i++ {
+		if _, err := f.svc.SaveDocument(f.ctx, f.master, 10, map[string]any{"label": strconv.Itoa(i)}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filter := DocumentHistoryQuery{RelationID: f.lines.Relation.Id, RowID: 11}
+	page, err := f.svc.DocumentHistory(f.ctx, f.master, 10, filter, allowHistory)
+	if err != nil || len(page.Items) != 0 || page.Next == "" {
+		t.Fatalf("missing cursor across unrelated changes: %+v %v", page, err)
+	}
+	filter.Before, err = strconv.Atoi(page.Next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err = f.svc.DocumentHistory(f.ctx, f.master, 10, filter, allowHistory)
+	if err != nil || page.Next != "" || len(page.Items) != 1 || len(page.Items[0].Changes) != 1 ||
+		page.Items[0].Changes[0].Label != "match" {
+		t.Fatalf("mixed lines: %+v %v", page, err)
+	}
+	page, err = f.svc.DocumentHistory(f.ctx, f.master, 10, filter, func(string) (bool, error) { return false, nil })
+	if err != nil || len(page.Items) != 0 {
+		t.Fatalf("denied tab returned changes: %+v %v", page, err)
+	}
+	for _, bad := range []DocumentHistoryQuery{{RelationID: 2}, {RowID: 11}, {RelationID: 2, RowID: -1}} {
+		if _, err := f.svc.DocumentHistory(f.ctx, f.master, 10, bad, allowHistory); err == nil {
+			t.Fatalf("invalid filter returned document history: %+v", bad)
+		}
+	}
+}
+
 func TestDocumentHistoryRollbackAndCursor(t *testing.T) {
 	f := newDocumentFixture(t, testutil.OpenSQLite(t))
 	f.seedTwoDocuments(t)
@@ -97,7 +148,7 @@ func TestDocumentHistoryRollbackAndCursor(t *testing.T) {
 	}
 	read := func(id, before int) DocumentHistoryPage {
 		t.Helper()
-		p, err := f.svc.DocumentHistory(f.ctx, f.master, id, before, allowHistory)
+		p, err := f.svc.DocumentHistory(f.ctx, f.master, id, DocumentHistoryQuery{Before: before}, allowHistory)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,7 +163,7 @@ func TestDocumentHistoryRollbackAndCursor(t *testing.T) {
 	if last.Next != "" || len(last.Items) != 1 || *last.Items[0].Changes[0].Fields[0].After != "0" || len(read(20, 0).Items) != 0 {
 		t.Fatal("cursor skipped, duplicated or mixed records")
 	}
-	if _, err := f.svc.DocumentHistory(f.ctx, f.master, 999, 0, allowHistory); err == nil {
+	if _, err := f.svc.DocumentHistory(f.ctx, f.master, 999, DocumentHistoryQuery{}, allowHistory); err == nil {
 		t.Fatal("missing record bypassed detail check")
 	}
 	before := f.snapshot(t)
@@ -161,11 +212,20 @@ func TestDocumentHistoryRechecksRowPermissions(t *testing.T) {
 		return lowCodeRuntimeFilteredResult(t, in.ResourceCode(), in.Operation()), nil
 	}
 	read := func() (DocumentHistoryPage, error) {
-		return f.svc.DocumentHistory(f.ctx, f.master, id, 0, allowHistory)
+		return f.svc.DocumentHistory(f.ctx, f.master, id, DocumentHistoryQuery{}, allowHistory)
 	}
 	p, err := read()
 	if err != nil || len(p.Items) != 1 || len(p.Items[0].Changes) != 2 || p.Items[0].Changes[1].Label != "visible" {
 		t.Fatalf("filtered lines: %+v %v", p, err)
+	}
+	var hiddenID int
+	if err := f.db.Table("doc_lines").Select("id").Where("label = ?", "hidden").Scan(&hiddenID).Error; err != nil {
+		t.Fatal(err)
+	}
+	filter := DocumentHistoryQuery{RelationID: f.lines.Relation.Id, RowID: hiddenID}
+	hidden, err := f.svc.DocumentHistory(f.ctx, f.master, id, filter, allowHistory)
+	if err != nil || len(hidden.Items) != 0 {
+		t.Fatalf("explicit row ID bypassed data rights: %+v %v", hidden, err)
 	}
 	if err = f.db.Exec("ALTER TABLE doc_masters ADD COLUMN owner_org_id BIGINT DEFAULT 99").Error; err != nil {
 		t.Fatal(err)

@@ -110,6 +110,8 @@ describe('通用单据明细', () => {
     const wrapper = render(true)
     await flushPromises()
     expect(wrapper.vm.visibleRowIds?.get(1)?.size).toBe(0)
+    await wrapper.setProps({ showHistory: true })
+    expect(wrapper.find('.line-history').exists()).toBe(false)
     wrapper.vm.locate(2, '9007199254740992')
     await flushPromises()
     expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(1)
@@ -117,6 +119,10 @@ describe('通用单据明细', () => {
     await flushPromises()
     expect(wrapper.findComponent(Tabs).props('modelValue')).toBe(2)
     expect(wrapper.find('tr[data-line-id="9007199254740993"]').exists()).toBe(true)
+    await wrapper.get('.line-history').trigger('click')
+    expect(wrapper.emitted('history')).toEqual([[{
+      relationId: 2, rowId: '9007199254740993', tab: '费用明细', number: 1,
+    }]])
     wrapper.unmount()
   })
   it('按关联定位但不自动填入空行，仅开放允许新增且未锁定的明细', async () => {

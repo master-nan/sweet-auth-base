@@ -81,7 +81,18 @@
               </tr>
               <template v-if="readonly">
                 <tr v-for="{ line, number } in rows" :key="line.key" tabindex="-1" :data-line-id="line.data.id">
-                  <td class="line-number">{{ number }}</td>
+                  <td class="line-number">
+                    <q-btn
+                      v-if="showHistory && visibleRowIds?.get(group.relation.id)?.has(line.key)"
+                      flat dense no-caps type="button" class="line-history" icon-right="history"
+                      :label="number"
+                      :aria-label="t('history.rowAction', { number, tab: group.relation.document_tab })"
+                      @click="emit('history', { relationId: group.relation.id, rowId: line.key, tab: group.relation.document_tab || group.code, number })"
+                    >
+                      <q-tooltip>{{ t('history.rowAction', { number, tab: group.relation.document_tab }) }}</q-tooltip>
+                    </q-btn>
+                    <template v-else>{{ number }}</template>
+                  </td>
                   <td v-for="field in group.columns" :key="field.field_code" :class="{ numeric: isNumeric(field) }">
                     {{ display(group, field, line.data) }}
                   </td>
@@ -168,12 +179,15 @@ import {
   draftLines,
   lineChanges,
   type LineDraft,
+  type HistoryLine,
 } from './document-lines'
 import { activeLocks, applyLineDefaults, runDocumentRules, visibleTotals, type FieldOptions } from './document-rules'
 import { compareLines } from './revision'
 import { useDocumentReview } from './document-review'
 
+const emit = defineEmits<{ history: [line: HistoryLine] }>()
 const props = defineProps<{
+  showHistory?: boolean
   masterData?: Record<string, unknown>
   original?: Record<string, unknown>
   masterFields?: TableField[]
@@ -536,6 +550,12 @@ defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, vi
   padding: 24px;
   color: var(--app-text-muted);
 }
+.line-history {
+  min-width: 44px;
+  font-size: 13px;
+  color: var(--app-text-strong);
+  :deep(.q-icon) { margin-inline-start: 4px; font-size: 16px; color: var(--q-primary); }
+}
 .document-scroll :deep(.numeric),
 .document-scroll :deep(.number-input-field input) {
   text-align: end;
@@ -578,12 +598,14 @@ defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, vi
     min-width: 100px;
   }
   .is-readonly .document-scroll {
-    :deep(:is(th, td)) { padding-inline: 6px; }
+    :deep(:is(th, td)) { padding-inline: 4px; }
+    :deep(tbody td) { font-size: 12px; text-wrap: balance; }
     :deep(.line-number) { width: 32px; }
     :deep(td:not(.line-number, .document-empty)) { min-width: 80px; }
   }
 }
 @media (pointer: coarse) {
+  .line-history { min-height: 44px; }
   .document-heading .q-btn, .document-scroll :deep(.line-action .q-btn),
   .document-tabs :deep(.q-tab) { min-width: 44px; min-height: 44px; }
 }

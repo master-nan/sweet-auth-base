@@ -221,13 +221,17 @@ export const useGeneralizationApi = () => {
     id: number,
     menuId?: number,
     before?: string,
+    line?: { relationId: number; rowId: string },
   ) =>
     instance
       .get<ResponseData<DocumentHistoryPage>>(
         `/admin/generalization/detail/code/${tableCode}/${id}`,
         {
           ...localLoadingRequestConfig,
-          params: { view: 'history', menu_id: menuId || undefined, before },
+          params: {
+            view: 'history', menu_id: menuId || undefined, before,
+            relation_id: line?.relationId, row_id: line?.rowId,
+          },
         },
       )
       .then((res) => res.data)
