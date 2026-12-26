@@ -83,6 +83,7 @@ function render(readonly = false, masterId = 7, layout?: FormLayout) {
         QMarkupTable: { template: '<div><table><slot /></table></div>' },
         QBtn: Button,
         QInput: Input,
+        QPagination: { name: 'QPagination', props: ['modelValue', 'max'], template: '<div />' },
         QTooltip: true,
         QLinearProgress: true,
         QBanner: { template: '<aside><slot /></aside>' },
@@ -212,10 +213,57 @@ describe('通用单据明细', () => {
     })
     await flushPromises()
     const groups = wrapper.findAll('.document-section')
-    expect(groups.map(g => g.attributes('data-relation-id'))).toEqual(['2', '1'])
+    expect(groups.map(g => g.attributes('data-relation-id'))).toEqual(['2'])
     expect(groups[0]!.findAll('thead th').map(th => th.text())).toEqual(['#', '单价', '金额'])
     expect((groups[0]!.element as HTMLElement).style.display).not.toBe('none')
-    expect((groups[1]!.element as HTMLElement).style.display).toBe('none')
+    wrapper.findComponent(Tabs).vm.$emit('update:modelValue', 1)
+    await flushPromises()
+    expect(wrapper.get('.document-section').attributes('data-relation-id')).toBe('1')
+    wrapper.unmount()
+  })
+  it('只读明细按显示值筛选，分页合计不变，检索不影响整单与履历定位', async () => {
+    mocks.schema.mockResolvedValue({ success: true, data: { table_fields: [
+      field,
+      { ...field, id: 4, field_code: 'item', field_name: '项目', field_type: SysTableFieldType.VARCHAR },
+      { ...field, id: 5, field_code: 'secret', field_name: '内部', detail_visible: false },
+    ] } })
+    mocks.rows.mockResolvedValueOnce({ success: true, data: Array.from({ length: 25 }, (_, n) => ({
+      id: 101 + n, amount: '0.10', item: n % 2 ? 'East' : 'West', secret: 'private',
+    })) })
+    const wrapper = render(true)
+    await flushPromises()
+    expect(wrapper.findAll('tbody tr')).toHaveLength(10)
+    expect(wrapper.get('.document-totals b').text()).toBe('2.50')
+    const pager = () => wrapper.findComponent({ name: 'QPagination' })
+    expect(pager().props('max')).toBe(3)
+    pager().vm.$emit('update:modelValue', 2)
+    await flushPromises()
+    expect(wrapper.get('tbody tr').attributes('data-line-id')).toBe('111')
+    await wrapper.get('input').setValue(' east ')
+    expect(pager().props('modelValue')).toBe(1)
+    expect(wrapper.get('tbody .line-number').text()).toBe('2')
+    expect(wrapper.findAll('tfoot b').map(n => n.text())).toEqual(['1.20', '2.50'])
+    expect(wrapper.vm.visibleLines?.get(1)?.count).toBe(25)
+    expect(wrapper.vm.changes()).toEqual([])
+    wrapper.vm.locate(2)
+    await flushPromises()
+    expect(wrapper.find('input').exists()).toBe(false)
+    wrapper.vm.locate(1, '124')
+    await flushPromises()
+    expect(pager().props('modelValue')).toBe(2)
+    expect(wrapper.get('input').element.value).toBe(' east ')
+    await wrapper.get('input').setValue('private')
+    expect(wrapper.text()).toContain('没有匹配的明细')
+    expect(wrapper.get('tfoot b').text()).toBe('2.50')
+    wrapper.vm.locate(1, '125')
+    await flushPromises()
+    expect(wrapper.get('input').element.value).toBe('')
+    expect(pager().props('modelValue')).toBe(3)
+    expect(wrapper.find('[data-line-id="125"]').exists()).toBe(true)
+    expect(mocks.rows).toHaveBeenCalledTimes(2)
+    await wrapper.setProps({ masterId: 100 })
+    await flushPromises()
+    expect(wrapper.find('[data-line-id="125"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

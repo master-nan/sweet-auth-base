@@ -636,6 +636,10 @@ export default {
     notReady: '明细尚未加载完成，请稍后再保存',
     failed: '明细加载失败',
     lines: '{count} 行',
+    searchLines: '搜索{tab}',
+    noMatch: '没有匹配的明细',
+    matchCount: '匹配 {count} 行',
+    allCount: '全部 {count} 行',
   },
   router: {
     home: '首页',

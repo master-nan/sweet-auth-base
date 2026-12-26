@@ -5,6 +5,16 @@
     </div>
     <header class="document-heading">
       <h3><q-icon name="table_rows" />{{ t('document.details') }}</h3>
+      <q-input
+        v-if="readonly && activeGroup && activeGroup.lines.length > 1"
+        v-model="query"
+        class="line-search"
+        outlined dense clearable
+        :placeholder="t('document.searchLines', { tab: activeGroup.relation.document_tab })"
+        :aria-label="t('document.searchLines', { tab: activeGroup.relation.document_tab })"
+      >
+        <template #prepend><q-icon name="search" size="18px" /></template>
+      </q-input>
       <span v-if="activeGroup?.locks.length" class="text-caption text-warning"><q-icon name="lock_outline" /> {{ activeGroup.locks.map(r => r.name).join(' / ') }}</span>
       <q-btn
         v-if="ready && !readonly && activeGroup?.create"
@@ -38,7 +48,7 @@
         ><q-badge class="tab-count">{{ group.lines.length }}</q-badge></q-tab>
       </q-tabs>
       <section
-        v-for="group in sections"
+        v-for="group in renderedSections"
         v-show="active === group.relation.id"
         :key="group.relation.id"
         class="document-section"
@@ -64,20 +74,23 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-if="!group.lines.length">
+              <tr v-if="!group.lines.length || (readonly && !count)">
                 <td :colspan="group.columns.length + 1 + Number(!readonly && (group.create || group.remove))" class="document-empty">
-                  {{ t('document.empty') }}
+                  {{ group.lines.length ? t('document.noMatch') : t('document.empty') }}
                 </td>
               </tr>
-              <template v-for="(line, index) in group.lines" :key="line.key">
-                <tr v-if="readonly" tabindex="-1" :data-line-id="line.data.id">
-                  <td class="line-number">{{ index + 1 }}</td>
+              <template v-if="readonly">
+                <tr v-for="{ line, number } in rows" :key="line.key" tabindex="-1" :data-line-id="line.data.id">
+                  <td class="line-number">{{ number }}</td>
                   <td v-for="field in group.columns" :key="field.field_code" :class="{ numeric: isNumeric(field) }">
                     {{ display(group, field, line.data) }}
                   </td>
                 </tr>
+              </template>
+              <template v-else>
                 <dynamic-form-dialog
-                  v-else
+                  v-for="(line, index) in group.lines"
+                  :key="line.key"
                   :inline-row="line.data"
                   :fields="group.columns"
                   :inline-scene="line.data.id ? persistedScene(group) : 'insert'"
@@ -112,16 +125,19 @@
               </template>
             </tbody>
           <tfoot v-if="active === group.relation.id && subtotal" class="document-totals">
-            <tr>
-              <th scope="row" class="line-number">{{ t('document.lines', { count: group.lines.length }) }}</th>
+            <tr v-for="total in totals" :key="total.label" :class="{ 'match-total': total.matched }">
+              <th scope="row" class="line-number">{{ total.label }}</th>
               <td v-for="field in group.columns" :key="field.field_code" class="numeric">
-                <span v-if="field.field_code === subtotal.qtyColumn">{{ t('document.qtyTotal') }} <b>{{ subtotal.quantity }}</b></span>
-                <span v-if="field.field_code === subtotal.amountColumn">{{ t('document.amountTotal') }} <b>{{ subtotal.amount }}</b></span>
+                <span v-if="field.field_code === total.qtyColumn">{{ t('document.qtyTotal') }} <b>{{ total.quantity }}</b></span>
+                <span v-if="field.field_code === total.amountColumn">{{ t('document.amountTotal') }} <b>{{ total.amount }}</b></span>
               </td>
               <td v-if="!readonly && (group.create || group.remove)" class="line-action" />
             </tr>
           </tfoot>
         </q-markup-table>
+        <div v-if="readonly && pages > 1" class="line-pager">
+          <q-pagination v-model="page" :max="pages" :max-pages="5" direction-links color="primary" />
+        </div>
       </section>
       <div v-if="footerTotals.length" class="rule-summary" aria-live="polite">
         <span v-for="item in footerTotals" :key="item.name">{{ item.name }} <b>{{ item.value }}</b></span>
@@ -145,7 +161,7 @@ import { SysTableFieldType } from '@/types/enum'
 import { hasButtonActionCapability } from '@/utils/menu-button'
 import { defaultValueForField } from '@/utils/field-metadata'
 import { fieldAccess, type FieldScene } from '@/utils/field-layout'
-import { buildColumnFormat, hydrateRelationLookups, type LookupMap } from '@/utils/column-format'
+import { buildColumnFormat, hydrateRelationLookups } from '@/utils/column-format'
 import {
   documentRelations,
   documentFields,
@@ -155,6 +171,7 @@ import {
 } from './document-lines'
 import { activeLocks, applyLineDefaults, runDocumentRules, visibleTotals, type FieldOptions } from './document-rules'
 import { compareLines } from './revision'
+import { useDocumentReview } from './document-review'
 
 const props = defineProps<{
   masterData?: Record<string, unknown>
@@ -197,7 +214,7 @@ const tabs = computed(() =>
   }),
 )
 type Group = (typeof tabs.value)[number] &
-  LineDraft & { fields: TableField[]; lookups: Record<string, LookupMap>; hasInsertField: boolean }
+  LineDraft & { fields: TableField[]; formats: Record<string, ReturnType<typeof buildColumnFormat>>; hasInsertField: boolean }
 const groups = ref<Group[]>([]),
   active = ref(0),
   ready = ref(false),
@@ -223,6 +240,22 @@ const sections = computed(() => groups.value.map(group => {
 const result = computed(() => runDocumentRules(rules.value, sections.value, scene.value))
 const headerTotals = computed(() => result.value.summaries.filter(t => t.position === 'header'))
 const footerTotals = computed(() => result.value.summaries.filter(t => t.position === 'footer'))
+const activeGroup = computed(() => sections.value.find(g => g.relation.id === active.value))
+const reviewGroup = computed(() => props.readonly ? activeGroup.value : undefined)
+const renderedSections = computed(() => props.readonly
+  ? sections.value.filter(g => g.relation.id === active.value)
+  : sections.value)
+const { query, rows, count, page, pages, matchedTotals, reset, reveal } = useDocumentReview(reviewGroup, display)
+const subtotal = computed(() => activeGroup.value && visibleTotals(activeGroup.value))
+const totals = computed(() => {
+  if (!activeGroup.value || !subtotal.value) return []
+  const all = { ...subtotal.value, matched: false, label: t('document.lines', { count: activeGroup.value.lines.length }) }
+  if (!matchedTotals.value) return [all]
+  return [
+    { ...matchedTotals.value, matched: true, label: t('document.matchCount', { count: count.value }) },
+    { ...all, label: t('document.allCount', { count: activeGroup.value.lines.length }) },
+  ]
+})
 watch(
   [tabs, () => props.tableCode, () => props.masterId, () => props.menuId, reload, () => props.readonly],
   async ([items, code, id, menuId], _, onCleanup) => {
@@ -231,6 +264,7 @@ watch(
       stale = true
     })
     ready.value = false
+    reset()
     failure.value = ''
     groups.value = []
     try {
@@ -256,8 +290,16 @@ watch(
           const rows = records?.data || []
           const dicts = [...new Set(fields.map((f) => f.dict_code).filter(Boolean))]
           if (dicts.length) await dict.loadDicts(dicts)
-          const lookups = await hydrateRelationLookups(fields.filter(f => fieldAccess(f, persistedScene(item)) !== 'hidden'), rows, {}, item.menuId)
-          return { ...item, fields, lookups, hasInsertField, ...draftLines(rows) }
+          const relationLookups = await hydrateRelationLookups(
+            fields.filter(f => fieldAccess(f, persistedScene(item)) !== 'hidden'), rows, {}, item.menuId,
+          )
+          const formats = Object.fromEntries(fields.map(field => [
+            field.field_code, buildColumnFormat(field, { getDictLabel: dict.getDictLabel, relationLookups }),
+          ]))
+          const draft = props.readonly
+            ? { lines: rows.map(data => ({ key: String(data.id), data })), originals: {} }
+            : draftLines(rows)
+          return { ...item, fields, formats, hasInsertField, ...draft }
         }),
       )
       if (stale) return
@@ -272,8 +314,6 @@ watch(
   { immediate: true },
 )
 
-const activeGroup = computed(() => sections.value.find(g => g.relation.id === active.value))
-const subtotal = computed(() => activeGroup.value && visibleTotals(activeGroup.value))
 const isNumeric = (field: TableField) =>
   [SysTableFieldType.INT, SysTableFieldType.SMALLINT, SysTableFieldType.BIGINT, SysTableFieldType.DECIMAL].includes(field.field_type)
 function addLine(group: Group) {
@@ -289,14 +329,12 @@ function addLine(group: Group) {
   )?.focus())
 }
 function display(group: Group, field: TableField, data: Record<string, any>) {
-  const format = buildColumnFormat(field, {
-    getDictLabel: dict.getDictLabel,
-    relationLookups: group.lookups,
-  })
+  const format = group.formats[field.field_code]
   const value = data[field.field_code]
   return format ? format(value, data) : (value ?? '')
 }
 function changes() {
+  if (props.readonly) return []
   if (!ready.value || failure.value) throw new Error(failure.value || t('document.notReady'))
   if (result.value.errors.length) throw new Error(result.value.errors[0])
   const changes = groups.value
@@ -346,6 +384,7 @@ function locate(id: number, rowId?: string) {
   if (!visibleLines.value?.has(id)) return
   if (rowId !== undefined && !visibleRowIds.value?.get(id)?.has(rowId)) return
   active.value = id
+  if (rowId !== undefined) reveal(rowId)
   void nextTick(() => {
     if (active.value !== id) return
     if (rowId !== undefined) {
@@ -418,6 +457,21 @@ defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, vi
 }
 .document-heading .q-btn {
   padding-inline: 9px;
+}
+.line-search {
+  width: min(270px, 62%);
+  min-width: 0;
+  :deep(.q-field__control), :deep(.q-field__marginal) { height: 34px; }
+}
+.line-pager {
+  display: flex;
+  justify-content: flex-end;
+  padding-inline-end: 48px;
+  margin-top: 10px;
+}
+.document-totals .match-total :is(th, td) {
+  background: var(--app-primary-soft);
+  color: var(--q-primary);
 }
 .document-tabs {
   min-width: 0;
@@ -515,6 +569,11 @@ defineExpose({ changes, compareLatest, warnings: () => result.value.warnings, vi
   color: var(--app-text-strong);
 }
 @media (max-width: 600px) {
+  .line-pager {
+    justify-content: center;
+    padding-inline-end: 42px;
+    :deep(.q-pagination__content) { flex-wrap: wrap; justify-content: center; }
+  }
   .document-scroll :deep(td:not(.line-number, .line-action, .document-empty)) {
     min-width: 100px;
   }

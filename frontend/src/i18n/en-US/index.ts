@@ -636,6 +636,10 @@ export default {
     notReady: 'Wait until all lines are loaded before saving',
     failed: 'Could not load document lines',
     lines: '{count} lines',
+    searchLines: 'Search {tab}',
+    noMatch: 'No matching lines',
+    matchCount: '{count} matched',
+    allCount: '{count} total',
   },
   router: {
     home: 'Home',
