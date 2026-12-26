@@ -32,7 +32,7 @@ export function useDocumentReview<T extends RuleGroup & { loadedPage?: number }>
       ),
     )
   })
-  const count = computed(() => term.value ? matches.value.length : current.value?.summary?.count ?? matches.value.length)
+  const count = computed(() => term.value ? matches.value.length : current.value?.summary?.count ?? current.value?.lines.length ?? 0)
   const pages = computed(() => Math.max(1, Math.ceil(count.value / pageSize)))
   const page = computed({
     get: () => Math.min(view.value?.page ?? 1, pages.value),
@@ -40,9 +40,13 @@ export function useDocumentReview<T extends RuleGroup & { loadedPage?: number }>
       if (current.value) views.value[current.value.relation.id] = { query: query.value, page: value }
     },
   })
-  const rows = computed(() => current.value?.loadedPage
-    ? matches.value
-    : matches.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+  const rows = computed(() => {
+    if (current.value?.loadedPage) return matches.value
+    const start = (page.value - 1) * pageSize
+    if (term.value) return matches.value.slice(start, start + pageSize)
+    return (current.value?.lines ?? []).slice(start, start + pageSize)
+      .map((line, index) => ({ line, number: start + index + 1 }))
+  })
   const matchedTotals = computed(() =>
     current.value && term.value && matches.value.length
       ? visibleTotals(current.value, matches.value.map(({ line }) => line))

@@ -631,6 +631,7 @@ export default {
     price: 'Unit price field',
     amount: 'Amount field',
     newRow: 'Add line',
+    invalidLine: '{tab}, line {number}: {message}',
     delRow: 'Remove line',
     qtyTotal: 'Total quantity',
     amountTotal: 'Total amount',

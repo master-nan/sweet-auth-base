@@ -631,6 +631,7 @@ export default {
     price: '单价字段',
     amount: '金额字段',
     newRow: '增加明细',
+    invalidLine: '{tab}第 {number} 行：{message}',
     delRow: '删除明细',
     qtyTotal: '数量合计',
     amountTotal: '金额合计',

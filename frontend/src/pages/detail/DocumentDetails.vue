@@ -49,7 +49,6 @@
       </q-tabs>
       <section
         v-for="group in renderedSections"
-        v-show="active === group.relation.id"
         :key="group.relation.id"
         class="document-section"
         :data-relation-id="group.relation.id"
@@ -105,7 +104,7 @@
               </template>
               <template v-else>
                 <dynamic-form-dialog
-                  v-for="(line, index) in group.lines"
+                  v-for="{ line, number } in rows"
                   :key="line.key"
                   :inline-row="line.data"
                   :fields="group.columns"
@@ -116,7 +115,7 @@
                   :readonly="line.data.id ? !group.update : !group.create"
                 >
                   <template #line-number
-                    ><td class="line-number">{{ index + 1 }}</td></template
+                    ><td class="line-number">{{ number }}</td></template
                   >
                   <template #line-value="{ field }">{{
                     display(group, field, line.data)
@@ -132,7 +131,7 @@
                         icon="delete_outline"
                         color="negative"
                         :aria-label="t('document.delRow')"
-                        @click="group.lines.splice(index, 1)"
+                        @click="group.lines.splice(number - 1, 1)"
                         ><q-tooltip>{{ t('document.delRow') }}</q-tooltip></q-btn
                       >
                     </td></template
@@ -151,7 +150,7 @@
             </tr>
           </tfoot>
         </q-markup-table>
-        <div v-if="readonly && !pageError && pages > 1" class="line-pager">
+        <div v-if="!pageError && pages > 1" class="line-pager">
           <q-pagination v-model="page" :max="pages" :max-pages="5" direction-links color="primary" />
         </div>
       </section>
@@ -170,6 +169,7 @@ import { useI18n } from 'vue-i18n'
 import { useGeneralizationApi, type DocumentSummary } from '@/api/services/generalization'
 import { useTableApi, type FormLayout, type TableField, type TableRelation } from '@/api/services/sys-table'
 import DynamicFormDialog from '@/components/FormDialog/DynamicFormDialog.vue'
+import { buildFieldRules } from '@/components/FormDialog/field-rules'
 import { useUserStore } from '@/stores/user'
 import { useDictStore } from '@/stores/dict'
 import { findMenuByTableCode } from '@/utils/menu-context'
@@ -264,16 +264,14 @@ const sections = computed(() => groups.value.map(group => {
       ? { ...f, is_insert_readonly: true, is_update_readonly: true } : f)
   return { ...group, scenes: modes, columns, locks, create: group.create && !locks.length, remove: group.remove && !locks.length }
 }))
-const result = computed(() => runDocumentRules(rules.value, sections.value, scene.value))
+const groupTotals = computed(() => new Map(sections.value.map(group => [group.relation.id, visibleTotals(group)])))
+const result = computed(() => runDocumentRules(rules.value, sections.value, scene.value, groupTotals.value))
 const headerTotals = computed(() => result.value.summaries.filter(t => t.position === 'header'))
 const footerTotals = computed(() => result.value.summaries.filter(t => t.position === 'footer'))
 const activeGroup = computed(() => sections.value.find(g => g.relation.id === active.value))
-const reviewGroup = computed(() => props.readonly ? activeGroup.value : undefined)
-const renderedSections = computed(() => props.readonly
-  ? sections.value.filter(g => g.relation.id === active.value)
-  : sections.value)
-const { query, rows, count, page, pages, matchedTotals, reset, reveal, searching } = useDocumentReview(reviewGroup, display)
-const subtotal = computed(() => activeGroup.value && visibleTotals(activeGroup.value))
+const renderedSections = computed(() => activeGroup.value ? [activeGroup.value] : [])
+const { query, rows, count, page, pages, matchedTotals, reset, reveal, searching } = useDocumentReview(activeGroup, display)
+const subtotal = computed(() => groupTotals.value.get(active.value))
 const totals = computed(() => {
   if (!activeGroup.value || !subtotal.value) return []
   const all = { ...subtotal.value, matched: false, label: t('document.lines', { count: lineCount(activeGroup.value) }) }
@@ -322,7 +320,7 @@ watch(
           if (dicts.length) await dict.loadDicts(dicts)
           const formats = props.readonly ? {} : await formatsFor(fields, rows, item.menuId, persistedScene(item))
           return { ...item, fields, formats, hasInsertField, ...draftLines(rows),
-            summary: summary?.data, loadedPage: -1 }
+            summary: summary?.data, loadedPage: props.readonly ? -1 : 0 }
         }),
       )
       if (stale) return
@@ -388,6 +386,7 @@ function addLine(group: Group) {
     )
   applyLineDefaults(rules.value, group.relation.id, group.fields, props.masterFields ?? [], props.masterData ?? {}, data, scene.value, props.fieldOptions ?? {})
   group.lines.push({ key: 'new-' + ++nextKey, data })
+  page.value = Math.ceil(group.lines.length / pageSize)
   void nextTick(() => host.value?.querySelector<HTMLElement>(
     '[data-relation-id="' + group.relation.id + '"] tbody tr:last-child td[data-field] :is(input:not([type=hidden]):not([readonly]):not([disabled]), textarea:not([readonly]), [role=combobox])',
   )?.focus())
@@ -397,9 +396,39 @@ function display(group: Group, field: TableField, data: Record<string, any>) {
   const value = data[field.field_code]
   return format ? format(value, data) : (value ?? '')
 }
+// Unmounted pages have no QForm children. Apply exactly the same field rules to the draft.
+function validateDraft() {
+  for (const group of sections.value) {
+    const checks = group.columns.map(field => ({ field, rules: buildFieldRules(field, t) }))
+    for (const [index, line] of group.lines.entries()) {
+      const mode = line.data.id ? persistedScene(group) : 'insert'
+      for (const { field, rules } of checks) {
+        if (fieldAccess(field, mode) !== 'editable') continue
+        for (const check of rules) {
+          const message = check(line.data[field.field_code])
+          if (message === true) continue
+          active.value = group.relation.id
+          query.value = ''
+          page.value = Math.floor(index / pageSize) + 1
+          void nextTick(() => {
+            const row = host.value?.querySelectorAll('tbody tr')[index % pageSize]
+            const cell = Array.from(row?.querySelectorAll<HTMLElement>('td[data-field]') ?? [])
+              .find(td => td.dataset.field === field.field_code)
+            cell?.scrollIntoView?.({ block: 'center', inline: 'nearest' })
+            cell?.querySelector<HTMLElement>('input:not([type=hidden]), textarea, [role=combobox]')?.focus()
+          })
+          throw new Error(t('document.invalidLine', {
+            tab: group.relation.document_tab, number: index + 1, message,
+          }))
+        }
+      }
+    }
+  }
+}
 function changes() {
   if (props.readonly) return []
   if (!ready.value || failure.value) throw new Error(failure.value || t('document.notReady'))
+  validateDraft()
   if (result.value.errors.length) throw new Error(result.value.errors[0])
   const changes = groups.value
     .map((g) =>

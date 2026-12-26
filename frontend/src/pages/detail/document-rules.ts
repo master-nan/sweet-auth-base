@@ -45,8 +45,10 @@ export function visibleTotals(group: RuleGroup, matches?: DocumentLine[]) {
   return { ...documentTotals(settings, matches ?? group.lines), qtyColumn, amountColumn }
 }
 
-export function runDocumentRules(rules: DocumentRule[], groups: RuleGroup[], scene: FieldScene) {
-  const byID = new Map(groups.map((g) => [g.relation.id, visibleTotals(g)]))
+export function runDocumentRules(
+  rules: DocumentRule[], groups: RuleGroup[], scene: FieldScene,
+  byID = new Map(groups.map((g) => [g.relation.id, visibleTotals(g)])),
+) {
   const summaries: { name: string; value: string; position: 'header' | 'footer' }[] = []
   const errors: string[] = [],
     warnings: string[] = []
