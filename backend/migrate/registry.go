@@ -65,6 +65,7 @@ func migrationSteps() []migrationStep {
 		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysWriteReceipt{}) },
 		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysDocumentSequence{}) },
 		func(db *gorm.DB) error { return db.AutoMigrate(&model.SysReminderReceipt{}) },
+		migrateReminderReceiptID,
 	}
 	definitions := migrationstate.Catalog()
 	if len(definitions) != len(runners) {

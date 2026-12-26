@@ -84,18 +84,19 @@ WHERE table_schema = current_schema()
 	if timestampCount != 0 {
 		t.Fatalf("timestamp columns without timezone = %d", timestampCount)
 	}
-	var generatedIDCount int64
+	var generatedIDs []string
 	if err := db.Raw(`
-SELECT COUNT(*)
+SELECT table_name || '.' || column_name
 FROM information_schema.columns
 WHERE table_schema = current_schema()
   AND column_name = 'id'
   AND (is_identity = 'YES' OR column_default LIKE 'nextval(%')
-`).Scan(&generatedIDCount).Error; err != nil {
+ORDER BY table_name
+`).Scan(&generatedIDs).Error; err != nil {
 		t.Fatalf("inspect generated ID contract: %v", err)
 	}
-	if generatedIDCount != 0 {
-		t.Fatalf("database-generated ID columns = %d", generatedIDCount)
+	if len(generatedIDs) != 0 {
+		t.Fatalf("database-generated ID columns: %s", strings.Join(generatedIDs, ", "))
 	}
 }
 

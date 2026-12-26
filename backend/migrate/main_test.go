@@ -127,6 +127,7 @@ func TestMigrationStepsRegistersPlatformBaselineOrder(t *testing.T) {
 		"write_receipts",
 		"document_sequences",
 		"reminder_receipts",
+		"reminder_receipt_snowflake_id",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("migration steps = %#v, want %#v", got, want)

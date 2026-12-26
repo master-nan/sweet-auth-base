@@ -50,6 +50,7 @@ var catalog = []Definition{
 	{Version: 32, Key: "write_receipts", Contract: "v1|sys-write-receipt|atomic-lowcode-form-and-workbook-deduplication", Checksum: "5668ef78dc7350a960d9ed657b5e817ca2aad74e1b821b5a59135beb820e821a"},
 	{Version: 33, Key: "document_sequences", Contract: "v1|sys-document-sequence|table-field-period|transactional-numbering", Checksum: "0079be4230b26635f6bf2cd069db316a0b39e18c9c29b6978fd0886b579e494a"},
 	{Version: 34, Key: "reminder_receipts", Contract: "v1|sys-reminder-receipt|per-user-document-action|append-only-chain", Checksum: "4f1eab33936f1cf4c5002703a1ffe34988163b8219d7392892dd1d9dd17482e1"},
+	{Version: 35, Key: "reminder_receipt_snowflake_id", Contract: "v1|sys-reminder-receipt|snowflake-id-no-sequence|preserve-receipt-chain", Checksum: "a3a6000bfaac9730ded611787fbc5c243d08bbc5b023358d363b5d5377604d56"},
 }
 
 var managedTables = []string{

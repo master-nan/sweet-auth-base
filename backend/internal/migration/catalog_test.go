@@ -8,8 +8,8 @@ import (
 
 func TestCatalogContractsAndChecksums(t *testing.T) {
 	definitions := Catalog()
-	if len(definitions) != 34 {
-		t.Fatalf("catalog has %d definitions, want 34", len(definitions))
+	if len(definitions) != 35 {
+		t.Fatalf("catalog has %d definitions, want 35", len(definitions))
 	}
 	if err := ValidateCatalog(definitions); err != nil {
 		t.Fatalf("validate catalog: %v", err)

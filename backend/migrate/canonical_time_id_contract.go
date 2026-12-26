@@ -35,7 +35,7 @@ func migrateCanonicalTimeAndIDContract(db *gorm.DB) error {
 	if err := migrateTimestampColumns(db); err != nil {
 		return err
 	}
-	return removeDatabaseGeneratedIDs(db)
+	return removeDatabaseGeneratedIDs(db, "")
 }
 
 func migrateTimestampColumns(db *gorm.DB) error {
@@ -92,7 +92,15 @@ ORDER BY c.table_name, c.ordinal_position
 	return nil
 }
 
-func removeDatabaseGeneratedIDs(db *gorm.DB) error {
+// Version 19 covered the whole schema. Later repairs must not change unrelated tables.
+func migrateReminderReceiptID(db *gorm.DB) error {
+	if db.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return removeDatabaseGeneratedIDs(db, "sys_reminder_receipt")
+}
+
+func removeDatabaseGeneratedIDs(db *gorm.DB, table string) error {
 	var columns []sequenceIDContract
 	if err := db.Raw(`
 SELECT c.table_schema,
@@ -112,6 +120,7 @@ JOIN information_schema.key_column_usage kcu
  AND kcu.table_name = tc.table_name
  AND kcu.column_name = c.column_name
 WHERE c.table_schema = current_schema()
+  AND (? = '' OR c.table_name = ?)
   AND c.column_name = 'id'
   AND c.data_type IN ('bigint', 'integer', 'smallint')
   AND (c.is_identity = 'YES' OR c.column_default LIKE 'nextval(%')
@@ -125,7 +134,7 @@ WHERE c.table_schema = current_schema()
       AND other.column_name <> c.column_name
   )
 ORDER BY c.table_name
-`).Scan(&columns).Error; err != nil {
+`, table, table).Scan(&columns).Error; err != nil {
 		return fmt.Errorf("inspect generated ID columns: %w", err)
 	}
 	for _, column := range columns {

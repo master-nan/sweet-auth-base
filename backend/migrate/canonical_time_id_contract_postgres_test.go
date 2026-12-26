@@ -1,9 +1,55 @@
 package main
 
 import (
+	"backend/model"
 	"testing"
 	"time"
 )
+
+func TestReminderReceiptIDUpgradePostgreSQL(t *testing.T) {
+	db := openMigrationLedgerPostgreSQL(t)
+	if err := runMigrationSteps(db, migrationSteps()[:34]); err != nil {
+		t.Fatalf("migrate to version 34: %v", err)
+	}
+	// Step 34 uses today's model. Restore its original bigserial default
+	// and a two-link chain without rewriting the recorded migration.
+	if err := db.Exec(`
+CREATE SEQUENCE sys_reminder_receipt_id_seq OWNED BY sys_reminder_receipt.id;
+ALTER TABLE sys_reminder_receipt ALTER COLUMN id SET DEFAULT nextval('sys_reminder_receipt_id_seq');
+INSERT INTO sys_reminder_receipt
+  (user_id, table_id, record_id, action, previous_id, incident, decision, handled_at, until_time)
+VALUES (7, 1, 42, 'send', 0, 'first', 'confirmed', 10, 0),
+       (7, 1, 42, 'send', 1, 'first', 'active', 20, 0);
+CREATE TABLE unrelated_probe (id bigserial PRIMARY KEY);
+`).Error; err != nil {
+		t.Fatalf("prepare old receipt chain: %v", err)
+	}
+	if err := migrateSchema(db); err != nil {
+		t.Fatalf("upgrade receipts: %v", err)
+	}
+	var repaired bool
+	if err := db.Raw(`
+SELECT column_default IS NULL AND is_identity = 'NO'
+   AND to_regclass('sys_reminder_receipt_id_seq') IS NULL
+FROM information_schema.columns
+WHERE table_schema = current_schema() AND table_name = 'sys_reminder_receipt' AND column_name = 'id'
+`).Row().Scan(&repaired); err != nil || !repaired {
+		t.Fatalf("receipt sequence not removed: %v", err)
+	}
+	if err := db.Exec("INSERT INTO unrelated_probe DEFAULT VALUES").Error; err != nil {
+		t.Fatalf("unrelated sequence affected: %v", err)
+	}
+	var chain []model.SysReminderReceipt
+	if err := db.Order("id").Find(&chain).Error; err != nil || len(chain) != 2 ||
+		chain[0].ID != 1 || chain[0].PreviousID != 0 || chain[1].ID != 2 || chain[1].PreviousID != 1 {
+		t.Fatalf("changed receipt chain: %+v, %v", chain, err)
+	}
+	next := chain[1]
+	next.ID, next.PreviousID, next.Decision = 0, chain[1].ID, "confirmed"
+	if err := db.Create(&next).Error; err != nil || next.ID <= 2 {
+		t.Fatalf("append receipt using snowflake ID: %+v, %v", next, err)
+	}
+}
 
 func TestCanonicalTimeAndIDContractPostgreSQL(t *testing.T) {
 	db := openMigrationLedgerPostgreSQL(t)
